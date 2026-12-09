@@ -1,0 +1,1272 @@
+{
+  "cables": [],
+  "components": [
+    {
+      "id": "circ1",
+      "line": "out1",
+      "notes": "Band not written in sketch [sketch?]",
+      "params": {
+        "fMaxGHz": 8,
+        "fMinGHz": 4
+      },
+      "position": {
+        "x": 243,
+        "y": 998
+      },
+      "stage": "MXC",
+      "type": "circulator"
+    },
+    {
+      "id": "cpl1",
+      "params": {
+        "couplingDb": 20
+      },
+      "position": {
+        "x": 513,
+        "y": 998
+      },
+      "stage": "MXC",
+      "type": "coupler"
+    },
+    {
+      "id": "cpl2",
+      "params": {
+        "couplingDb": 20
+      },
+      "position": {
+        "x": 778,
+        "y": 1028
+      },
+      "stage": "MXC",
+      "type": "coupler"
+    },
+    {
+      "id": "drive1-a4k",
+      "line": "drive1",
+      "params": {
+        "attenuationDb": 20
+      },
+      "position": {
+        "x": 1168,
+        "y": 238
+      },
+      "stage": "4K",
+      "type": "attenuator"
+    },
+    {
+      "id": "drive1-amxc",
+      "line": "drive1",
+      "params": {
+        "attenuationDb": 20
+      },
+      "position": {
+        "x": 1168,
+        "y": 708
+      },
+      "stage": "MXC",
+      "type": "attenuator"
+    },
+    {
+      "id": "drive1-astill",
+      "line": "drive1",
+      "params": {
+        "attenuationDb": 10
+      },
+      "position": {
+        "x": 1168,
+        "y": 368
+      },
+      "stage": "Still",
+      "type": "attenuator"
+    },
+    {
+      "id": "drive1-rt",
+      "label": "Drive 1",
+      "line": "drive1",
+      "position": {
+        "x": 1168,
+        "y": 33
+      },
+      "stage": "RT",
+      "type": "terminal"
+    },
+    {
+      "id": "drive2-a4k",
+      "line": "drive2",
+      "params": {
+        "attenuationDb": 20
+      },
+      "position": {
+        "x": 798,
+        "y": 238
+      },
+      "stage": "4K",
+      "type": "attenuator"
+    },
+    {
+      "id": "drive2-astill",
+      "line": "drive2",
+      "params": {
+        "attenuationDb": 10
+      },
+      "position": {
+        "x": 798,
+        "y": 368
+      },
+      "stage": "Still",
+      "type": "attenuator"
+    },
+    {
+      "id": "drive2-ecco",
+      "line": "drive2",
+      "position": {
+        "x": 798,
+        "y": 708
+      },
+      "stage": "MXC",
+      "type": "eccosorb"
+    },
+    {
+      "id": "drive2-lpf",
+      "line": "drive2",
+      "part": "kl-lpf-12",
+      "position": {
+        "x": 798,
+        "y": 618
+      },
+      "stage": "MXC",
+      "type": "lowpass"
+    },
+    {
+      "id": "drive2-rt",
+      "label": "Drive 2",
+      "line": "drive2",
+      "position": {
+        "x": 798,
+        "y": 33
+      },
+      "stage": "RT",
+      "type": "terminal"
+    },
+    {
+      "id": "gkp",
+      "label": "GKP storage",
+      "params": {
+        "ports": 1
+      },
+      "position": {
+        "x": 778,
+        "y": 1238
+      },
+      "stage": "MXC",
+      "type": "device"
+    },
+    {
+      "id": "in1-a4k",
+      "line": "in1",
+      "params": {
+        "attenuationDb": 20
+      },
+      "position": {
+        "x": 58,
+        "y": 238
+      },
+      "stage": "4K",
+      "type": "attenuator"
+    },
+    {
+      "id": "in1-amxc",
+      "line": "in1",
+      "notes": "Sketch label under the attenuator reads \"QMC…\" [sketch?]",
+      "params": {
+        "attenuationDb": 30
+      },
+      "part": "qmc-att",
+      "position": {
+        "x": 58,
+        "y": 618
+      },
+      "stage": "MXC",
+      "type": "attenuator"
+    },
+    {
+      "id": "in1-astill",
+      "line": "in1",
+      "params": {
+        "attenuationDb": 10
+      },
+      "position": {
+        "x": 58,
+        "y": 368
+      },
+      "stage": "Still",
+      "type": "attenuator"
+    },
+    {
+      "id": "in1-ecco",
+      "line": "in1",
+      "position": {
+        "x": 58,
+        "y": 708
+      },
+      "stage": "MXC",
+      "type": "eccosorb"
+    },
+    {
+      "id": "in1-lpf",
+      "line": "in1",
+      "part": "kl-lpf-12",
+      "position": {
+        "x": 58,
+        "y": 493
+      },
+      "stage": "CP",
+      "type": "lowpass"
+    },
+    {
+      "id": "in1-rt",
+      "label": "In 1",
+      "line": "in1",
+      "position": {
+        "x": 58,
+        "y": 33
+      },
+      "stage": "RT",
+      "type": "terminal"
+    },
+    {
+      "id": "in2-a4k",
+      "line": "in2",
+      "params": {
+        "attenuationDb": 20
+      },
+      "position": {
+        "x": 983,
+        "y": 238
+      },
+      "stage": "4K",
+      "type": "attenuator"
+    },
+    {
+      "id": "in2-amxc",
+      "line": "in2",
+      "params": {
+        "attenuationDb": 30
+      },
+      "position": {
+        "x": 983,
+        "y": 618
+      },
+      "stage": "MXC",
+      "type": "attenuator"
+    },
+    {
+      "id": "in2-astill",
+      "line": "in2",
+      "params": {
+        "attenuationDb": 10
+      },
+      "position": {
+        "x": 983,
+        "y": 368
+      },
+      "stage": "Still",
+      "type": "attenuator"
+    },
+    {
+      "id": "in2-ecco",
+      "line": "in2",
+      "notes": "Annotated \"(cute)\"/\"(cube)\" in sketch [sketch?]",
+      "position": {
+        "x": 983,
+        "y": 708
+      },
+      "stage": "MXC",
+      "type": "eccosorb"
+    },
+    {
+      "id": "in2-lpf",
+      "line": "in2",
+      "part": "kl-lpf-12",
+      "position": {
+        "x": 983,
+        "y": 493
+      },
+      "stage": "CP",
+      "type": "lowpass"
+    },
+    {
+      "id": "in2-rt",
+      "label": "In 2",
+      "line": "in2",
+      "position": {
+        "x": 983,
+        "y": 33
+      },
+      "stage": "RT",
+      "type": "terminal"
+    },
+    {
+      "id": "in3-a4k",
+      "line": "in3",
+      "params": {
+        "attenuationDb": 20
+      },
+      "position": {
+        "x": 428,
+        "y": 238
+      },
+      "stage": "4K",
+      "type": "attenuator"
+    },
+    {
+      "id": "in3-amxc",
+      "line": "in3",
+      "notes": "Heavily over-written in the sketch; value read as 30 dB [sketch?]",
+      "params": {
+        "attenuationDb": 30
+      },
+      "position": {
+        "x": 428,
+        "y": 618
+      },
+      "stage": "MXC",
+      "type": "attenuator"
+    },
+    {
+      "id": "in3-astill",
+      "line": "in3",
+      "params": {
+        "attenuationDb": 10
+      },
+      "position": {
+        "x": 428,
+        "y": 368
+      },
+      "stage": "Still",
+      "type": "attenuator"
+    },
+    {
+      "id": "in3-ecco",
+      "line": "in3",
+      "position": {
+        "x": 428,
+        "y": 708
+      },
+      "stage": "MXC",
+      "type": "eccosorb"
+    },
+    {
+      "id": "in3-lpf",
+      "line": "in3",
+      "part": "kl-lpf-12",
+      "position": {
+        "x": 428,
+        "y": 493
+      },
+      "stage": "CP",
+      "type": "lowpass"
+    },
+    {
+      "id": "in3-rt",
+      "label": "In 3",
+      "line": "in3",
+      "position": {
+        "x": 428,
+        "y": 33
+      },
+      "stage": "RT",
+      "type": "terminal"
+    },
+    {
+      "id": "out1-a0",
+      "line": "out1",
+      "notes": "0 dB thermalisation",
+      "params": {
+        "attenuationDb": 0
+      },
+      "position": {
+        "x": 243,
+        "y": 618
+      },
+      "stage": "MXC",
+      "type": "attenuator"
+    },
+    {
+      "flip": true,
+      "id": "out1-hemt",
+      "line": "out1",
+      "position": {
+        "x": 243,
+        "y": 238
+      },
+      "stage": "4K",
+      "type": "hemt"
+    },
+    {
+      "flip": true,
+      "id": "out1-iso",
+      "line": "out1",
+      "part": "keenlion-iso-4-8",
+      "position": {
+        "x": 243,
+        "y": 708
+      },
+      "stage": "MXC",
+      "type": "isolator"
+    },
+    {
+      "flip": true,
+      "id": "out1-iso2",
+      "line": "out1",
+      "part": "lnf-dual-4-8",
+      "position": {
+        "x": 243,
+        "y": 798
+      },
+      "stage": "MXC",
+      "type": "isolator2"
+    },
+    {
+      "id": "out1-rt",
+      "label": "Out 1",
+      "line": "out1",
+      "position": {
+        "x": 243,
+        "y": 33
+      },
+      "stage": "RT",
+      "type": "terminal"
+    },
+    {
+      "id": "out2-a0",
+      "line": "out2",
+      "params": {
+        "attenuationDb": 0
+      },
+      "position": {
+        "x": 1353,
+        "y": 618
+      },
+      "stage": "MXC",
+      "type": "attenuator"
+    },
+    {
+      "flip": true,
+      "id": "out2-hemt",
+      "line": "out2",
+      "position": {
+        "x": 1353,
+        "y": 238
+      },
+      "stage": "4K",
+      "type": "hemt"
+    },
+    {
+      "flip": true,
+      "id": "out2-iso",
+      "line": "out2",
+      "params": {
+        "fMaxGHz": 8,
+        "fMinGHz": 4
+      },
+      "position": {
+        "x": 1353,
+        "y": 708
+      },
+      "stage": "MXC",
+      "type": "isolator"
+    },
+    {
+      "flip": true,
+      "id": "out2-iso2",
+      "line": "out2",
+      "params": {
+        "fMaxGHz": 8,
+        "fMinGHz": 4
+      },
+      "position": {
+        "x": 1353,
+        "y": 798
+      },
+      "stage": "MXC",
+      "type": "isolator2"
+    },
+    {
+      "id": "out2-rt",
+      "label": "Out 2",
+      "line": "out2",
+      "position": {
+        "x": 1353,
+        "y": 33
+      },
+      "stage": "RT",
+      "type": "terminal"
+    },
+    {
+      "id": "out3-a0",
+      "line": "out3",
+      "params": {
+        "attenuationDb": 0
+      },
+      "position": {
+        "x": 613,
+        "y": 618
+      },
+      "stage": "MXC",
+      "type": "attenuator"
+    },
+    {
+      "flip": true,
+      "id": "out3-hemt",
+      "line": "out3",
+      "position": {
+        "x": 613,
+        "y": 238
+      },
+      "stage": "4K",
+      "type": "hemt"
+    },
+    {
+      "flip": true,
+      "id": "out3-iso",
+      "line": "out3",
+      "params": {
+        "fMaxGHz": 12,
+        "fMinGHz": 4
+      },
+      "position": {
+        "x": 613,
+        "y": 708
+      },
+      "stage": "MXC",
+      "type": "isolator"
+    },
+    {
+      "flip": true,
+      "id": "out3-iso2",
+      "line": "out3",
+      "notes": "Labelled \"QCX 4–12\" in sketch. Changed to Quinstar 4–12 this cooldown.",
+      "part": "quinstar-4-12",
+      "position": {
+        "x": 613,
+        "y": 798
+      },
+      "stage": "MXC",
+      "type": "isolator2"
+    },
+    {
+      "id": "out3-rt",
+      "label": "Out 3",
+      "line": "out3",
+      "position": {
+        "x": 613,
+        "y": 33
+      },
+      "stage": "RT",
+      "type": "terminal"
+    },
+    {
+      "id": "sw1",
+      "label": "SW1",
+      "params": {
+        "throws": 6
+      },
+      "position": {
+        "x": 243,
+        "y": 1118
+      },
+      "stage": "MXC",
+      "type": "switch"
+    },
+    {
+      "id": "sw2",
+      "label": "SW2",
+      "params": {
+        "throws": 6
+      },
+      "position": {
+        "x": 513,
+        "y": 1118
+      },
+      "stage": "MXC",
+      "type": "switch"
+    },
+    {
+      "id": "sw3",
+      "label": "SW3",
+      "params": {
+        "throws": 2
+      },
+      "position": {
+        "x": 1168,
+        "y": 888
+      },
+      "stage": "MXC",
+      "type": "switch"
+    },
+    {
+      "id": "term1",
+      "position": {
+        "x": 448,
+        "y": 888
+      },
+      "stage": "MXC",
+      "type": "termination"
+    },
+    {
+      "id": "term2",
+      "position": {
+        "x": 718,
+        "y": 908
+      },
+      "stage": "MXC",
+      "type": "termination"
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "component": "circ1",
+        "port": "2"
+      },
+      "id": "w-circ1.2-sw1.com",
+      "to": {
+        "component": "sw1",
+        "port": "com"
+      }
+    },
+    {
+      "from": {
+        "component": "circ1",
+        "port": "3"
+      },
+      "id": "w-circ1.3-out1-iso2.1",
+      "to": {
+        "component": "out1-iso2",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "cpl1",
+        "port": "in"
+      },
+      "id": "w-cpl1.in-sw2.com",
+      "to": {
+        "component": "sw2",
+        "port": "com"
+      }
+    },
+    {
+      "from": {
+        "component": "cpl1",
+        "port": "iso"
+      },
+      "id": "w-cpl1.iso-term1.p",
+      "to": {
+        "component": "term1",
+        "port": "p"
+      }
+    },
+    {
+      "from": {
+        "component": "cpl1",
+        "port": "out"
+      },
+      "id": "w-cpl1.out-out3-iso2.1",
+      "to": {
+        "component": "out3-iso2",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "cpl2",
+        "port": "in"
+      },
+      "id": "w-cpl2.in-gkp.1",
+      "to": {
+        "component": "gkp",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "cpl2",
+        "port": "iso"
+      },
+      "id": "w-cpl2.iso-term2.p",
+      "to": {
+        "component": "term2",
+        "port": "p"
+      }
+    },
+    {
+      "from": {
+        "component": "cpl2",
+        "port": "out"
+      },
+      "id": "w-cpl2.out-sw2.5",
+      "to": {
+        "component": "sw2",
+        "port": "5"
+      }
+    },
+    {
+      "from": {
+        "component": "drive1-a4k",
+        "port": "2"
+      },
+      "id": "w-drive1-a4k.2-drive1-astill.1",
+      "to": {
+        "component": "drive1-astill",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "drive1-amxc",
+        "port": "2"
+      },
+      "id": "w-drive1-amxc.2-sw3.com",
+      "to": {
+        "component": "sw3",
+        "port": "com"
+      }
+    },
+    {
+      "from": {
+        "component": "drive1-astill",
+        "port": "2"
+      },
+      "id": "w-drive1-astill.2-drive1-amxc.1",
+      "to": {
+        "component": "drive1-amxc",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "drive1-rt",
+        "port": "p"
+      },
+      "id": "w-drive1-rt.p-drive1-a4k.1",
+      "to": {
+        "component": "drive1-a4k",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "drive2-a4k",
+        "port": "2"
+      },
+      "id": "w-drive2-a4k.2-drive2-astill.1",
+      "to": {
+        "component": "drive2-astill",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "drive2-astill",
+        "port": "2"
+      },
+      "id": "w-drive2-astill.2-drive2-lpf.1",
+      "to": {
+        "component": "drive2-lpf",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "drive2-ecco",
+        "port": "2"
+      },
+      "id": "w-drive2-ecco.2-cpl2.cpl",
+      "to": {
+        "component": "cpl2",
+        "port": "cpl"
+      }
+    },
+    {
+      "from": {
+        "component": "drive2-lpf",
+        "port": "2"
+      },
+      "id": "w-drive2-lpf.2-drive2-ecco.1",
+      "to": {
+        "component": "drive2-ecco",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "drive2-rt",
+        "port": "p"
+      },
+      "id": "w-drive2-rt.p-drive2-a4k.1",
+      "to": {
+        "component": "drive2-a4k",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in1-a4k",
+        "port": "2"
+      },
+      "id": "w-in1-a4k.2-in1-astill.1",
+      "to": {
+        "component": "in1-astill",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in1-amxc",
+        "port": "2"
+      },
+      "id": "w-in1-amxc.2-in1-ecco.1",
+      "to": {
+        "component": "in1-ecco",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in1-astill",
+        "port": "2"
+      },
+      "id": "w-in1-astill.2-in1-lpf.1",
+      "to": {
+        "component": "in1-lpf",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in1-ecco",
+        "port": "2"
+      },
+      "id": "w-in1-ecco.2-circ1.1",
+      "to": {
+        "component": "circ1",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in1-lpf",
+        "port": "2"
+      },
+      "id": "w-in1-lpf.2-in1-amxc.1",
+      "to": {
+        "component": "in1-amxc",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in1-rt",
+        "port": "p"
+      },
+      "id": "w-in1-rt.p-in1-a4k.1",
+      "to": {
+        "component": "in1-a4k",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in2-a4k",
+        "port": "2"
+      },
+      "id": "w-in2-a4k.2-in2-astill.1",
+      "to": {
+        "component": "in2-astill",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in2-amxc",
+        "port": "2"
+      },
+      "id": "w-in2-amxc.2-in2-ecco.1",
+      "to": {
+        "component": "in2-ecco",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in2-astill",
+        "port": "2"
+      },
+      "id": "w-in2-astill.2-in2-lpf.1",
+      "to": {
+        "component": "in2-lpf",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in2-lpf",
+        "port": "2"
+      },
+      "id": "w-in2-lpf.2-in2-amxc.1",
+      "to": {
+        "component": "in2-amxc",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in2-rt",
+        "port": "p"
+      },
+      "id": "w-in2-rt.p-in2-a4k.1",
+      "to": {
+        "component": "in2-a4k",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in3-a4k",
+        "port": "2"
+      },
+      "id": "w-in3-a4k.2-in3-astill.1",
+      "to": {
+        "component": "in3-astill",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in3-amxc",
+        "port": "2"
+      },
+      "id": "w-in3-amxc.2-in3-ecco.1",
+      "to": {
+        "component": "in3-ecco",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in3-astill",
+        "port": "2"
+      },
+      "id": "w-in3-astill.2-in3-lpf.1",
+      "to": {
+        "component": "in3-lpf",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in3-ecco",
+        "port": "2"
+      },
+      "id": "w-in3-ecco.2-cpl1.cpl",
+      "to": {
+        "component": "cpl1",
+        "port": "cpl"
+      }
+    },
+    {
+      "from": {
+        "component": "in3-lpf",
+        "port": "2"
+      },
+      "id": "w-in3-lpf.2-in3-amxc.1",
+      "to": {
+        "component": "in3-amxc",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "in3-rt",
+        "port": "p"
+      },
+      "id": "w-in3-rt.p-in3-a4k.1",
+      "to": {
+        "component": "in3-a4k",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "out1-a0",
+        "port": "2"
+      },
+      "id": "w-out1-a0.2-out1-iso.2",
+      "to": {
+        "component": "out1-iso",
+        "port": "2"
+      }
+    },
+    {
+      "from": {
+        "component": "out1-hemt",
+        "port": "1"
+      },
+      "id": "w-out1-hemt.1-out1-a0.1",
+      "to": {
+        "component": "out1-a0",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "out1-iso",
+        "port": "1"
+      },
+      "id": "w-out1-iso.1-out1-iso2.2",
+      "to": {
+        "component": "out1-iso2",
+        "port": "2"
+      }
+    },
+    {
+      "from": {
+        "component": "out1-rt",
+        "port": "p"
+      },
+      "id": "w-out1-rt.p-out1-hemt.2",
+      "to": {
+        "component": "out1-hemt",
+        "port": "2"
+      }
+    },
+    {
+      "from": {
+        "component": "out2-a0",
+        "port": "2"
+      },
+      "id": "w-out2-a0.2-out2-iso.2",
+      "to": {
+        "component": "out2-iso",
+        "port": "2"
+      }
+    },
+    {
+      "from": {
+        "component": "out2-hemt",
+        "port": "1"
+      },
+      "id": "w-out2-hemt.1-out2-a0.1",
+      "to": {
+        "component": "out2-a0",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "out2-iso",
+        "port": "1"
+      },
+      "id": "w-out2-iso.1-out2-iso2.2",
+      "to": {
+        "component": "out2-iso2",
+        "port": "2"
+      }
+    },
+    {
+      "from": {
+        "component": "out2-rt",
+        "port": "p"
+      },
+      "id": "w-out2-rt.p-out2-hemt.2",
+      "to": {
+        "component": "out2-hemt",
+        "port": "2"
+      }
+    },
+    {
+      "from": {
+        "component": "out3-a0",
+        "port": "2"
+      },
+      "id": "w-out3-a0.2-out3-iso.2",
+      "to": {
+        "component": "out3-iso",
+        "port": "2"
+      }
+    },
+    {
+      "from": {
+        "component": "out3-hemt",
+        "port": "1"
+      },
+      "id": "w-out3-hemt.1-out3-a0.1",
+      "to": {
+        "component": "out3-a0",
+        "port": "1"
+      }
+    },
+    {
+      "from": {
+        "component": "out3-iso",
+        "port": "1"
+      },
+      "id": "w-out3-iso.1-out3-iso2.2",
+      "to": {
+        "component": "out3-iso2",
+        "port": "2"
+      }
+    },
+    {
+      "from": {
+        "component": "out3-rt",
+        "port": "p"
+      },
+      "id": "w-out3-rt.p-out3-hemt.2",
+      "to": {
+        "component": "out3-hemt",
+        "port": "2"
+      }
+    }
+  ],
+  "files": {},
+  "id": "cooldown-18",
+  "lines": [
+    {
+      "id": "in1",
+      "label": "In 1",
+      "role": "input"
+    },
+    {
+      "id": "out1",
+      "label": "Out 1",
+      "role": "output"
+    },
+    {
+      "id": "in3",
+      "label": "In 3",
+      "role": "input"
+    },
+    {
+      "id": "out3",
+      "label": "Out 3",
+      "notes": "Eccosorb removed; loose connections found (Cooldown 18).",
+      "role": "output"
+    },
+    {
+      "id": "drive2",
+      "label": "Drive 2",
+      "role": "drive"
+    },
+    {
+      "id": "in2",
+      "label": "In 2",
+      "role": "input"
+    },
+    {
+      "id": "drive1",
+      "label": "Drive 1",
+      "role": "drive"
+    },
+    {
+      "id": "out2",
+      "label": "Out 2",
+      "role": "output"
+    }
+  ],
+  "name": "Cooldown 18",
+  "notes": "Transcribed from lab notebook sketch (docs/cooldown-18-sketch.jpg). Items marked [sketch?] are uncertain readings — please check.\nRemoved Eccosorb from Out 3. Changed circulator to Quinstar 4–12.\nFound loose connections in Out 3.\nSW1, SW2 (except port 5) and SW3 outputs go to samples — not drawn in the sketch.",
+  "parts": [
+    {
+      "id": "keenlion-iso-4-8",
+      "manufacturer": "Keenlion",
+      "model": "4–8 GHz isolator",
+      "params": {
+        "fMaxGHz": 8,
+        "fMinGHz": 4
+      },
+      "type": "isolator"
+    },
+    {
+      "id": "kl-lpf-12",
+      "manufacturer": "K&L",
+      "model": "12 GHz low-pass",
+      "notes": "Written \"KSC/K&L 12 GHz LPF\" in sketch; vendor reading uncertain [sketch?]. Add model number + datasheet.",
+      "params": {
+        "cutoffGHz": 12
+      },
+      "type": "lowpass"
+    },
+    {
+      "id": "lnf-dual-4-8",
+      "manufacturer": "LNF?",
+      "model": "4–8 GHz dual-junction",
+      "notes": "Sketch reads \"4-8 CNF\" — possibly Low Noise Factory [sketch?].",
+      "params": {
+        "fMaxGHz": 8,
+        "fMinGHz": 4
+      },
+      "type": "isolator2"
+    },
+    {
+      "id": "qmc-att",
+      "manufacturer": "QMC",
+      "model": "cryogenic attenuator",
+      "notes": "Vendor read from sketch [sketch?].",
+      "type": "attenuator"
+    },
+    {
+      "id": "quinstar-4-12",
+      "manufacturer": "Quinstar",
+      "model": "4–12 GHz circulator",
+      "notes": "Labelled \"QCX\" in sketch [sketch?].",
+      "params": {
+        "fMaxGHz": 12,
+        "fMinGHz": 4
+      },
+      "type": "isolator2"
+    }
+  ],
+  "schema": "cryoschem/setup@1",
+  "stages": [
+    {
+      "height": 110,
+      "id": "RT",
+      "label": "RT",
+      "temperature": "300 K"
+    },
+    {
+      "height": 80,
+      "id": "50K",
+      "label": "50 K",
+      "temperature": "~50 K"
+    },
+    {
+      "height": 140,
+      "id": "4K",
+      "label": "4 K",
+      "temperature": "~4 K"
+    },
+    {
+      "height": 120,
+      "id": "Still",
+      "label": "Still",
+      "temperature": "~1 K"
+    },
+    {
+      "height": 130,
+      "id": "CP",
+      "label": "CP",
+      "temperature": "~100 mK"
+    },
+    {
+      "height": 720,
+      "id": "MXC",
+      "label": "MXC",
+      "temperature": "~10 mK"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "name": "cryoschem",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Drag-and-drop editor for dilution-refrigerator wiring diagrams, with a component library, per-unit S-parameter data, and (planned) chain simulation, PDF export and version diffs.",
+  "type": "module",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "serve": "tsx scripts/serve.ts",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "vite build --mode single",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "example": "tsx scripts/write-example.ts"
+  },
+  "dependencies": {
+    "@expo-google-fonts/arimo": "^0.4.3",
+    "@xyflow/react": "^13.0.3",
+    "@xyflow/system": "1.0.1",
+    "jspdf": "^4.2.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "svg2pdf.js": "^2.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tsx": "*",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}

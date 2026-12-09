@@ -1,0 +1,671 @@
+import {
+  Background, BackgroundVariant, ConnectionMode, MiniMap, Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore,
+  type Connection as RFConnection, type Edge, type FinalConnectionState, type Node, type OnNodesChange,
+} from '@xyflow/react';
+import '@xyflow/react/style.css';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { cooldown18 } from './examples/cooldown18';
+import { ContextMenu, type MenuState } from './editor/ContextMenu';
+import { Logo } from './editor/Logo';
+import { DcLoomsButton } from './editor/DcLoomsButton';
+import { Inspector, type Selection } from './editor/Inspector';
+import { Icon } from './editor/icons';
+import { EditContext, nodeTypes, type ComponentNodeData } from './editor/nodes';
+import { StageBands } from './editor/StageBands';
+import { DND_MIME, Palette } from './editor/Palette';
+import { edgeTypes, WireActions, type WireEdgeData } from './editor/WireEdge';
+import { baseSize, nodeHeight, nodeWidth, placedPorts, portLabelLayout, rotationOf, scaleOf, transformComponents } from './layout/geometry';
+import { routeWires } from './layout/route';
+import { tidySetup } from './layout/tidy';
+import { defaultParams, typeOf } from './library/registry';
+import { insertDcLooms } from './library/templates';
+import { tagColor, tagsOf } from './model/tags';
+import { TagSubmenu } from './editor/Tags';
+import { diffSetups } from './model/diff';
+import { newId, orphanedConnections, partName, portsOf, stageAt, summary, wireStyle } from './model/resolve';
+import { parseSetup, serializeSetup } from './model/serialize';
+import { SETUP_SCHEMA, type Connection, type Instance, type Setup } from './model/types';
+import { applyMigration, elementAttachments, embeddedAttachments, formatBytes } from './model/attachments';
+import { attachFilesTo } from './editor/Attachments';
+import { datasheetServer, storeEmbedded } from './editor/datasheetApi';
+import { DatasheetsFolderDialog } from './editor/DatasheetsFolder';
+import { cableColor } from './model/materials';
+import { loadAutosave, saveAutosave } from './editor/autosave';
+
+// Loaded on first use: it pulls in react-dom/server and the exporter.
+const ExportDialog = lazy(() => import('./editor/ExportDialog').then((m) => ({ default: m.ExportDialog })));
+
+/** Fit the elements (not the bands); room on the left for the sticky stage labels, on the right for element text. */
+const FIT = { padding: { top: '36px', bottom: '48px', left: '150px', right: '140px' } } as const;
+/** View of an empty setup: top of RT near the top edge, x = 0 right of the stage labels. */
+const EMPTY_VIEW = { x: 170, y: 24, zoom: 1 };
+const UI_KEY = 'cryoschem:ui';
+
+function loadUi(): { minimap?: boolean } {
+  try { return JSON.parse(localStorage.getItem(UI_KEY) ?? '{}') ?? {}; } catch { return {}; }
+}
+
+function blankSetup(): Setup {
+  return {
+    schema: SETUP_SCHEMA, id: 'new-setup', name: 'New setup',
+    stages: cooldown18.stages.map((s) => ({ ...s, height: s.id === 'MXC' ? 400 : s.height })),
+    lines: [], components: [], connections: [], parts: [], cables: [], files: {},
+  };
+}
+
+/** The autosaved setup (IndexedDB, else the old localStorage key), or the example. */
+async function loadInitial(): Promise<Setup> {
+  try {
+    const t = await loadAutosave();
+    if (t) return parseSetup(t);
+  } catch { /* storage unavailable or corrupt — fall back to example */ }
+  return cooldown18;
+}
+
+/** Autosave is debounced: serialising a setup with embedded PDFs takes a few ms per MB. */
+const AUTOSAVE_DELAY_MS = 400;
+
+function download(name: string, text: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function pickFile(accept: string): Promise<{ name: string; text: string } | undefined> {
+  return new Promise((resolve) => {
+    const i = document.createElement('input');
+    i.type = 'file'; i.accept = accept;
+    i.onchange = async () => { const f = i.files?.[0]; resolve(f ? { name: f.name, text: await f.text() } : undefined); };
+    i.click();
+  });
+}
+
+// ── pure document edits (Setup → Setup) ──────────────────────────────
+
+function removeConnections(s: Setup, ids: Set<string>): Setup {
+  if (!s.connections.some((w) => ids.has(w.id))) return s;
+  return { ...s, connections: s.connections.filter((w) => !ids.has(w.id)) };
+}
+
+function removeComponents(s: Setup, ids: Set<string>): Setup {
+  if (!ids.size) return s;
+  return {
+    ...s,
+    components: s.components.filter((c) => !ids.has(c.id)),
+    connections: s.connections.filter((w) => !ids.has(w.from.component) && !ids.has(w.to.component)),
+  };
+}
+
+/**
+ * Move one or both ends of a connection, keeping its id and cable. React Flow normalises the reconnect
+ * result so that `source` is still the end that was the edge's source (= Connection.from).
+ */
+function rewire(s: Setup, id: string, c: RFConnection): Setup {
+  const w = s.connections.find((x) => x.id === id);
+  if (!w || !c.source || !c.target || !c.sourceHandle || !c.targetHandle) return s;
+  const from = { component: c.source, port: c.sourceHandle };
+  const to = { component: c.target, port: c.targetHandle };
+  const eq = (a: Connection['from'], b: Connection['from']) => a.component === b.component && a.port === b.port;
+  if (eq(from, to)) return s;
+  if (eq(from, w.from) && eq(to, w.to)) return s;
+  const dup = s.connections.some((x) => x.id !== id && ((eq(x.from, from) && eq(x.to, to)) || (eq(x.from, to) && eq(x.to, from))));
+  if (dup) return s;
+  return { ...s, connections: s.connections.map((x) => (x.id === id ? { ...x, from, to } : x)) };
+}
+
+/** Node data for a rotated / scaled element (nothing for an untransformed one). */
+function transformData(inst: Instance, s: Setup): Partial<ComponentNodeData> {
+  if (!rotationOf(inst) && scaleOf(inst) === 1) return {};
+  const b = baseSize(inst, s);
+  return { baseWidth: b.width, baseHeight: b.height, rotation: rotationOf(inst), scale: scaleOf(inst), handles: placedPorts(inst, s).ports };
+}
+
+/** Names of the PDFs attached to an element and its part (for the paperclip badge), or undefined. */
+function attachmentNames(inst: Instance, s: Setup): string[] | undefined {
+  const a = elementAttachments(inst, s);
+  const names = [...a.unit.map((x) => x.name), ...a.part.map((x) => `${x.name} (part)`)];
+  return names.length ? names : undefined;
+}
+
+function cableLabel(c: Connection, s: Setup): string | undefined {
+  const cab = s.cables.find((x) => x.id === c.cable?.part);
+  if (!cab) return c.cable?.lengthM ? `${c.cable.lengthM} m` : undefined;
+  return cab.name + (c.cable?.lengthM ? ` · ${c.cable.lengthM} m` : '');
+}
+
+function Editor({ initial }: { initial: Setup }) {
+  // ── document + undo history ────────────────────────────────────────
+  const [hist, setHist] = useState<{ past: Setup[]; present: Setup; future: Setup[] }>(() => ({ past: [], present: initial, future: [] }));
+  const setup = hist.present;
+  // Coalescing is opt-in: edits that pass the same key within 1 s (typing in one field) form one undo step.
+  // Decided outside the state updater, which StrictMode runs twice.
+  const lastPush = useRef<{ t: number; key?: string }>({ t: 0 });
+  const update = useCallback((fn: (s: Setup) => Setup, coalesce?: string) => {
+    const now = Date.now();
+    const merge = !!coalesce && coalesce === lastPush.current.key && now - lastPush.current.t < 1000;
+    lastPush.current = { t: now, key: coalesce };
+    setHist((h) => {
+      const next = fn(h.present);
+      if (next === h.present) return h;
+      return { past: merge ? h.past : [...h.past.slice(-99), h.present], present: next, future: [] };
+    });
+  }, []);
+  const replace = useCallback((s: Setup) => {
+    lastPush.current = { t: 0 };
+    setHist((h) => ({ past: [...h.past.slice(-99), h.present], present: s, future: [] }));
+  }, []);
+  const undo = useCallback(() => {
+    lastPush.current = { t: 0 };
+    setHist((h) => h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h);
+  }, []);
+  const redo = useCallback(() => {
+    lastPush.current = { t: 0 };
+    setHist((h) => h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h);
+  }, []);
+
+  // Autosave (IndexedDB, see editor/autosave.ts), debounced; `bytes` = size of the serialised setup (≈ the saved file).
+  const [saved, setSaved] = useState<{ ok: boolean; at: Date; bytes: number; error?: string; where?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      const text = serializeSetup(setup);
+      saveAutosave(text).then((r) => {
+        if (live) setSaved(r.ok ? { ok: true, at: new Date(), bytes: text.length, where: r.where } : { ok: false, at: new Date(), bytes: text.length, error: r.error });
+      });
+    }, AUTOSAVE_DELAY_MS);
+    return () => { live = false; clearTimeout(t); };
+  }, [setup]);
+
+  const [selection, setSelection] = useState<Selection>(null);
+  /** Tag id being highlighted (elements and wires without it are dimmed). View state: not saved, not an undo step. */
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  useEffect(() => { if (tagFilter && !setup.tags?.some((t) => t.id === tagFilter)) setTagFilter(null); }, [setup.tags, tagFilter]);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [folderOpen, setFolderOpen] = useState(false);
+  const closeExport = useCallback(() => setExportOpen(false), []);
+  const [baseline, setBaseline] = useState<{ name: string; setup: Setup } | null>(null);
+  const diff = useMemo(() => (baseline ? diffSetups(baseline.setup, setup) : undefined), [baseline, setup]);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  /** Element under a file being dragged over the canvas (highlighted), and the last drop's message. */
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [dropMsg, setDropMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    if (!dropMsg) return;
+    const t = setTimeout(() => setDropMsg(null), 6000);
+    return () => clearTimeout(t);
+  }, [dropMsg]);
+
+  // PDFs embedded in the setup (older files): with the local server available, move them to the datasheets folder
+  // and keep only the paths. Silent (not an undo step; it changes no hardware data), with a notice.
+  const setupRef = useRef(setup);
+  setupRef.current = setup;
+  const hasEmbedded = useMemo(() => embeddedAttachments(setup).length > 0, [setup]);
+  useEffect(() => {
+    if (!hasEmbedded) return;
+    let live = true;
+    (async () => {
+      if (!(await datasheetServer())) return;
+      const { done, failed } = await storeEmbedded(setupRef.current);
+      if (!live) return;
+      if (done.size) setHist((h) => ({ ...h, present: applyMigration(h.present, done) }));
+      const text = [done.size ? `Moved ${done.size} embedded PDF(s) to the datasheets/ folder; the setup now stores only their paths.` : '',
+        failed.length ? `Could not move: ${failed.join(', ')}.` : ''].filter(Boolean).join(' ');
+      if (text) setDropMsg({ ok: !failed.length, text });
+    })();
+    return () => { live = false; };
+  }, [hasEmbedded]);
+
+  // ── derive React Flow nodes/edges from the document ────────────────
+  // Stage bands are not nodes: StageBands draws them in screen space (unbounded canvas).
+  const buildNodes = useCallback((): Node[] => {
+    const comp = (inst: Instance, s: Setup, ghost = false): Node<ComponentNodeData> => ({
+      id: ghost ? `ghost:${inst.id}` : inst.id, type: 'component', position: inst.position,
+      selected: !ghost && selection?.kind === 'component' && selection.id === inst.id,
+      draggable: !ghost, selectable: !ghost, connectable: !ghost, deletable: !ghost, zIndex: ghost ? 1 : 2,
+      data: {
+        symbol: typeOf(inst.type, s)?.symbol ?? '', svg: typeOf(inst.type, s)?.svg, flip: !!inst.flip,
+        width: nodeWidth(inst, s), height: nodeHeight(inst, s), ports: portsOf(inst, s), portLabels: portLabelLayout(inst, s),
+        ...transformData(inst, s),
+        title: inst.label, summary: summary(inst, s), partName: partName(inst, s), serial: inst.serial,
+        hasData: !!inst.measured?.file || !!s.parts.find((p) => p.id === inst.part)?.touchstone,
+        diff: ghost ? 'removed' : diff?.components[inst.id]?.kind, ghost,
+        color: ghost ? undefined : tagColor(s, inst),
+        tagColors: ghost ? undefined : tagsOf(s, inst).map((t) => t.color),
+        tagNames: ghost ? undefined : tagsOf(s, inst).map((t) => t.name),
+        dim: !ghost && !!tagFilter && !inst.tags?.includes(tagFilter),
+        attachments: ghost ? undefined : attachmentNames(inst, s),
+        dropTarget: !ghost && dropTarget === inst.id,
+      },
+    });
+    const ghosts = baseline && diff
+      ? baseline.setup.components.filter((c) => diff.components[c.id]?.kind === 'removed').map((c) => comp(c, baseline.setup, true))
+      : [];
+    return [...ghosts, ...setup.components.map((c) => comp(c, setup))];
+  }, [setup, selection, diff, baseline, dropTarget, tagFilter]);
+
+  const [rfNodes, setRfNodes] = useState<Node[]>([]);
+  // A multi-selection lives only in React Flow (box select, Ctrl+click). Keep it across document edits (e.g.
+  // rotating the selection) and when the inspector's element was already selected there (Ctrl+click);
+  // otherwise the selection follows the inspector.
+  const lastSel = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const selId = selection?.kind === 'component' ? selection.id : undefined;
+    const sameSel = lastSel.current === selId;
+    lastSel.current = selId;
+    setRfNodes((prev) => {
+      const old = new Map(prev.map((n) => [n.id, n]));
+      const keep = sameSel || (selId !== undefined && !!old.get(selId)?.selected);
+      return buildNodes().map((n) => {
+        const o = old.get(n.id);
+        if (!o) return n;
+        const m = o.measured ? { ...n, measured: o.measured } : n;
+        const sel = keep && n.selectable !== false ? !!o.selected || n.id === selId : !!m.selected;
+        return sel === !!m.selected ? m : { ...m, selected: sel };
+      });
+    });
+  }, [buildNodes, selection]);
+  /** Ids of the selected elements: React Flow's (multi-)selection plus the inspector's element. */
+  const rfNodesRef = useRef(rfNodes);
+  rfNodesRef.current = rfNodes;
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const selectedIds = useCallback((): Set<string> => {
+    const ids = new Set(rfNodesRef.current.filter((n) => n.selected && n.type === 'component' && !n.id.startsWith('ghost:')).map((n) => n.id));
+    const sel = selectionRef.current;
+    if (sel?.kind === 'component') ids.add(sel.id);
+    return ids;
+  }, []);
+  const onNodesChange: OnNodesChange = useCallback((changes) => setRfNodes((n) => changes.applyTo(n)), []);
+
+  const { screenToFlowPosition, fitView, setViewport, zoomIn, zoomOut, zoomTo } = useReactFlow();
+  /** Fit the elements; an empty setup shows the top of the fridge instead. */
+  const nNodes = useRef(0);
+  nNodes.current = rfNodes.length;
+  const fitAll = useCallback((duration?: number) => {
+    if (nNodes.current) fitView({ ...FIT, duration });
+    else setViewport(EMPTY_VIEW, { duration });
+  }, [fitView, setViewport]);
+  // Fit the view once the nodes derived from a document change have been handed to React Flow. If the
+  // edit changed nothing (no new nodes), the request expires instead of firing on some later, unrelated edit.
+  const fitPending = useRef(false);
+  const fitSoon = useCallback(() => {
+    fitPending.current = true;
+    setTimeout(() => { fitPending.current = false; }, 500);
+  }, []);
+  useEffect(() => {
+    if (!fitPending.current) return;
+    fitPending.current = false;
+    setTimeout(() => fitAll(), 60);
+  }, [rfNodes, fitAll]);
+  // The editor mounts once the autosave has been read (async); fit the restored setup explicitly.
+  useEffect(() => { fitSoon(); }, [fitSoon]);
+  const zoomPct = useViewportStore((s) => Math.round(s.transform[2] * 100));
+  const [ui, setUi] = useState(loadUi);
+  useEffect(() => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }, [ui]);
+
+  const orphanIds = useMemo(() => new Set(orphanedConnections(setup).map((c) => c.id)), [setup]);
+  // Wire routes: derived from the Setup (never stored). The Setup changes on drop, not on every drag frame;
+  // while dragging, WireEdge falls back to smoothstep for wires whose ends have moved.
+  const routes = useMemo(() => routeWires(setup), [setup]);
+
+  const edges: Edge[] = useMemo(() => {
+    // Wires to a port that no longer exists cannot be drawn; the inspector lists them instead.
+    const live = setup.connections.filter((c) => !orphanIds.has(c.id)).map((c): Edge<WireEdgeData> => {
+      const kind = diff?.connections[c.id]?.kind;
+      const ws = wireStyle(c, setup);
+      const color = tagColor(setup, c) ?? cableColor(c, setup); // a tag colour wins over the cable material colour
+      const dim = !!tagFilter && !c.tags?.includes(tagFilter);
+      return {
+        id: c.id, source: c.from.component, sourceHandle: c.from.port, target: c.to.component, targetHandle: c.to.port,
+        type: 'wire', selected: selection?.kind === 'connection' && selection.id === c.id,
+        className: [kind ? `diff-${kind}` : '', ws.kind !== 'coax' ? ws.kind : '', color ? 'material' : '', dim ? 'dim' : ''].filter(Boolean).join(' ') || undefined,
+        data: { kind: ws.kind, bus: ws.bus, pairs: ws.pairs, cableLabel: cableLabel(c, setup), route: routes.get(c.id), color },
+      };
+    });
+    if (!baseline || !diff) return live;
+    const exists = new Set(setup.components.map((c) => c.id));
+    const ref = (id: string) => (exists.has(id) ? id : `ghost:${id}`);
+    const removed = baseline.setup.connections.filter((c) => diff.connections[c.id]?.kind === 'removed').map((c): Edge<WireEdgeData> => {
+      const ws = wireStyle(c, baseline.setup);
+      return {
+        id: `ghost:${c.id}`, source: ref(c.from.component), sourceHandle: c.from.port, target: ref(c.to.component), targetHandle: c.to.port,
+        type: 'wire', className: `diff-removed${ws.kind !== 'coax' ? ` ${ws.kind}` : ''}`, selectable: false, deletable: false, reconnectable: false,
+        data: { kind: ws.kind, bus: ws.bus, pairs: ws.pairs },
+      };
+    });
+    return [...live, ...removed];
+  }, [setup, selection, diff, baseline, orphanIds, routes, tagFilter]);
+
+  // ── interactions ───────────────────────────────────────────────────
+  const deleteConnection = useCallback((id: string) => {
+    update((s) => removeConnections(s, new Set([id])));
+    setSelection((sel) => (sel?.kind === 'connection' && sel.id === id ? null : sel));
+  }, [update]);
+  const deleteComponent = useCallback((id: string) => {
+    update((s) => removeComponents(s, new Set([id])));
+    setSelection((sel) => (sel?.kind === 'component' && sel.id === id ? null : sel));
+  }, [update]);
+  const wireActions = useMemo(() => ({ remove: deleteConnection }), [deleteConnection]);
+
+  const onNodeDragStop = useCallback((_e: unknown, _n: Node, dragged: Node[]) => {
+    const moved = new Map(dragged.filter((n) => n.type === 'component').map((n) => [n.id, n.position]));
+    if (!moved.size) return;
+    update((s) => {
+      let changed = false;
+      const components = s.components.map((c) => {
+        const p = moved.get(c.id);
+        // A click without a real move must not round a tidy (sub-pixel) position.
+        if (!p || (Math.abs(p.x - c.position.x) < 0.5 && Math.abs(p.y - c.position.y) < 0.5)) return c;
+        changed = true;
+        return { ...c, position: { x: Math.round(p.x), y: Math.round(p.y) }, stage: stageAt(p.y + nodeHeight(c, s) / 2, s) };
+      });
+      return changed ? { ...s, components } : s;
+    });
+  }, [update]);
+
+  const onConnect = useCallback((c: RFConnection) => {
+    if (!c.source || !c.target || !c.sourceHandle || !c.targetHandle) return;
+    if (c.source === c.target && c.sourceHandle === c.targetHandle) return;
+    update((s) => {
+      const dup = s.connections.some((w) =>
+        (w.from.component === c.source && w.from.port === c.sourceHandle && w.to.component === c.target && w.to.port === c.targetHandle) ||
+        (w.to.component === c.source && w.to.port === c.sourceHandle && w.from.component === c.target && w.from.port === c.targetHandle));
+      if (dup) return s;
+      const id = newId('w', s.connections.map((w) => w.id));
+      return { ...s, connections: [...s.connections, { id, from: { component: c.source!, port: c.sourceHandle! }, to: { component: c.target!, port: c.targetHandle! } }] };
+    });
+  }, [update]);
+
+  // Reconnect: drop an end on a port → re-wire (same id and cable); drop on empty canvas → delete. One undo step.
+  const reconnected = useRef(false);
+  const onReconnectStart = useCallback(() => { reconnected.current = false; setMenu(null); }, []);
+  const onReconnect = useCallback((old: Edge, c: RFConnection) => {
+    reconnected.current = true;
+    update((s) => rewire(s, old.id, c));
+  }, [update]);
+  const onReconnectEnd = useCallback((_e: MouseEvent | TouchEvent, edge: Edge, _t: unknown, state: FinalConnectionState) => {
+    if (!reconnected.current && !state.toHandle && !edge.id.startsWith('ghost:')) deleteConnection(edge.id);
+    reconnected.current = false;
+  }, [deleteConnection]);
+  const zoomBucket = useViewportStore((s) => Math.ceil(12 / s.transform[2] / 2) * 2); // ≈12 screen px grab radius
+  const reconnectRadius = Math.max(10, zoomBucket);
+
+  const onDelete = useCallback(({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) => {
+    const nIds = new Set(nodes.filter((n) => n.type === 'component').map((n) => n.id));
+    const eIds = new Set(edges.map((e) => e.id).filter((id) => !id.startsWith('ghost:')));
+    if (!nIds.size && !eIds.size) return;
+    update((s) => removeComponents(removeConnections(s, eIds), nIds));
+    setSelection(null);
+  }, [update]);
+
+  /**
+   * Files dropped on an element: PDFs are attached (to its part if it has one, else to the unit; see
+   * model/attachments.ts). One undo step per drop. Anything that is not a PDF is rejected with a message.
+   */
+  const attachFiles = useCallback(async (files: File[], target: string) => {
+    const inst = setup.components.find((c) => c.id === target);
+    if (!inst) return;
+    const where = inst.part && setup.parts.some((p) => p.id === inst.part) ? { kind: 'part' as const, id: inst.part } : { kind: 'unit' as const, id: inst.id };
+    const r = await attachFilesTo(update, where, files);
+    if (r.attached.length) setSelection({ kind: 'component', id: inst.id });
+    const who = inst.label ?? inst.id;
+    const parts: string[] = [];
+    if (r.attached.length) parts.push(`Attached ${r.attached.join(', ')} to ${where.kind === 'part' ? `the part of ${who}` : who} (datasheets folder).`);
+    if (r.message) parts.push(r.message);
+    setDropMsg({ ok: r.ok, text: parts.join(' ') });
+  }, [setup, update]);
+
+  /** Element (not ghost) under a drag event, from the DOM (works for rotated / scaled nodes too). */
+  const nodeUnder = (e: DragEvent): string | null => {
+    const id = (e.target as HTMLElement | null)?.closest?.('.react-flow__node')?.getAttribute('data-id');
+    return id && !id.startsWith('ghost:') ? id : null;
+  };
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types ?? []).includes('Files');
+  const onDragOver = useCallback((e: DragEvent) => {
+    e.preventDefault();
+    if (hasFiles(e)) {
+      const id = nodeUnder(e);
+      e.dataTransfer.dropEffect = id ? 'copy' : 'none';
+      setDropTarget((t) => (t === id ? t : id));
+    } else e.dataTransfer.dropEffect = 'move';
+  }, []);
+  const onDragLeave = useCallback((e: DragEvent) => {
+    if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as globalThis.Node | null)) setDropTarget(null);
+  }, []);
+
+  const onDrop = useCallback((e: DragEvent) => {
+    e.preventDefault();
+    if (hasFiles(e) && e.dataTransfer.files.length) {
+      setDropTarget(null);
+      const id = nodeUnder(e);
+      if (!id) { setDropMsg({ ok: false, text: 'Drop a PDF onto an element to attach it.' }); return; }
+      void attachFiles(Array.from(e.dataTransfer.files), id);
+      return;
+    }
+    const typeId = e.dataTransfer.getData(DND_MIME);
+    if (!typeId || !typeOf(typeId, setup)) return;
+    const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const id = newId(typeId, setup.components.map((c) => c.id));
+    update((s) => {
+      if (!typeOf(typeId, s) || s.components.some((c) => c.id === id)) return s;
+      const inst: Instance = { id, type: typeId, stage: stageAt(p.y, s), position: { x: 0, y: 0 }, params: defaultParams(typeId, s) };
+      if (!Object.keys(inst.params!).length) delete inst.params;
+      // Centre the box (its real size) under the cursor.
+      const pos = { x: Math.round(p.x - nodeWidth(inst, s) / 2), y: Math.round(p.y - nodeHeight(inst, s) / 2) };
+      inst.position = pos;
+      // Assign to the line whose elements are in the same column, if any.
+      const near = s.components.filter((c) => c.line && Math.abs(c.position.x - pos.x) < 30)
+        .sort((a, b) => Math.abs(a.position.x - pos.x) - Math.abs(b.position.x - pos.x))[0];
+      if (near?.line) inst.line = near.line;
+      return { ...s, components: [...s.components, inst] };
+    });
+    setSelection({ kind: 'component', id });
+  }, [screenToFlowPosition, update, setup, attachFiles]);
+
+  const onEdgeContextMenu = useCallback((e: ReactMouseEvent, edge: Edge) => {
+    e.preventDefault();
+    if (edge.id.startsWith('ghost:')) return;
+    setMenu({
+      x: e.clientX, y: e.clientY, title: `Connection ${edge.id}`,
+      items: [
+        { label: 'Cable…', action: () => setSelection({ kind: 'connection', id: edge.id }) },
+        {
+          label: 'Tags', action: () => {},
+          submenu: (close: () => void) => <TagSubmenu setup={setup} targets={{ connections: new Set([edge.id]) }} update={update} close={close} />,
+        },
+        { label: 'Delete connection', danger: true, action: () => deleteConnection(edge.id) },
+      ],
+    });
+  }, [deleteConnection, setup, update]);
+
+  const onNodeContextMenu = useCallback((e: ReactMouseEvent, n: Node) => {
+    if (n.type !== 'component' || n.id.startsWith('ghost:')) return;
+    e.preventDefault();
+    const inst = setup.components.find((c) => c.id === n.id);
+    if (!inst) return;
+    const type = typeOf(inst.type, setup);
+    // Rotate / reset size act on the whole selection when the element is part of it, else on this element.
+    const sel = selectedIds();
+    const ids = sel.has(inst.id) ? sel : new Set([inst.id]);
+    const many = ids.size > 1 ? ` (${ids.size} elements)` : '';
+    const transformed = setup.components.some((c) => ids.has(c.id) && scaleOf(c) !== 1);
+    setMenu({
+      x: e.clientX, y: e.clientY, title: inst.label ? `${inst.label} (${inst.id})` : `${type?.name ?? inst.type} (${inst.id})`,
+      items: [
+        { label: 'Inspect', action: () => setSelection({ kind: 'component', id: inst.id }) },
+        ...(type?.flow ? [{
+          label: inst.flip ? 'Unflip (signal flows downward)' : 'Flip (signal flows upward)',
+          action: () => update((s) => ({ ...s, components: s.components.map((c) => (c.id === inst.id ? { ...c, flip: !c.flip || undefined } : c)) })),
+        }] : []),
+        {
+          label: `Tags${many}`, action: () => {},
+          submenu: (close: () => void) => <TagSubmenu setup={setup} targets={{ components: ids }} update={update} close={close} />,
+        },
+        { label: `Rotate 90° clockwise${many}`, action: () => update((s) => transformComponents(s, ids, { delta: 90 })) },
+        { label: `Rotate 90° counter-clockwise${many}`, action: () => update((s) => transformComponents(s, ids, { delta: -90 })) },
+        ...(transformed ? [{ label: `Reset size${many}`, action: () => update((s) => transformComponents(s, ids, { scale: 1 })) }] : []),
+        { label: 'Delete element', danger: true, action: () => deleteComponent(inst.id) },
+      ],
+    });
+  }, [setup, update, deleteComponent, selectedIds]);
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable) return;
+      // R / Shift+R: rotate the selected elements 90° clockwise / counter-clockwise (one undo step).
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'r') {
+        const ids = selectedIds();
+        if (ids.size) { e.preventDefault(); update((s) => transformComponents(s, ids, { delta: e.shiftKey ? -90 : 90 })); }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); download(`${setup.id}.json`, serializeSetup(setup)); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [undo, redo, setup, update, selectedIds]);
+
+  const openSetup = async (asBaseline: boolean) => {
+    const f = await pickFile('.json');
+    if (!f) return;
+    try {
+      const s = parseSetup(f.text);
+      if (asBaseline) setBaseline({ name: f.name, setup: s });
+      else { replace(s); setSelection(null); fitSoon(); }
+    } catch (err) { alert((err as Error).message); }
+  };
+
+  const insertLooms = (looms: number, pairs: number) => {
+    try { insertDcLooms(setup, { looms, pairs }); } catch (err) { alert((err as Error).message); return; }
+    update((s) => insertDcLooms(s, { looms, pairs }).setup);
+    fitSoon();
+  };
+
+  const nWires = setup.connections.length;
+  const loadExample = () => { replace(cooldown18); setSelection(null); fitSoon(); };
+  return (
+    <div className="app">
+      <header className="toolbar">
+        <div className="brand" title="CryoSchem — dilution-refrigerator wiring diagrams">
+          <span className="brand-mark"><Logo size={20} /></span>
+          CryoSchem <span className="ver">prototype</span>
+        </div>
+        <nav className="tgroup" aria-label="File">
+          <button className="tbtn" onClick={() => { replace(blankSetup()); setSelection(null); setBaseline(null); fitSoon(); }} title="New empty setup (Undo restores the current one)"><Icon name="new" />New</button>
+          <button className="tbtn" onClick={() => openSetup(false)} title="Open a setup file (.json)"><Icon name="open" />Open…</button>
+          <button className="tbtn" onClick={() => download(`${setup.id}.json`, serializeSetup(setup))} title="Save the setup as JSON (Ctrl+S)"><Icon name="save" />Save</button>
+          <button className="tbtn" onClick={loadExample} title="Load the Cooldown 18 example"><Icon name="example" />Example</button>
+          <button className="tbtn" onClick={() => setFolderOpen(true)} title="Where attached PDFs (datasheets) are stored on this PC; can be changed"><Icon name="open" />Datasheets…</button>
+        </nav>
+        <nav className="tgroup" aria-label="Edit">
+          <button className="tbtn icon-only" onClick={undo} disabled={!hist.past.length} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
+          <button className="tbtn icon-only" onClick={redo} disabled={!hist.future.length} title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo"><Icon name="redo" /></button>
+        </nav>
+        <nav className="tgroup" aria-label="Layout">
+          <button className="tbtn" onClick={() => { update((s) => tidySetup(s)); fitSoon(); }}
+            title="Align columns and rows, straighten wires. Layout only, not a hardware change."><Icon name="tidy" />Tidy</button>
+          <DcLoomsButton onInsert={insertLooms} />
+        </nav>
+        <nav className="tgroup" aria-label="Versions">
+          <span className="tlabel">Versions</span>
+          <button className="tbtn" onClick={() => setBaseline({ name: `snapshot ${new Date().toLocaleTimeString()}`, setup })} title="Changes made from now on are highlighted"><Icon name="baseline" />Set baseline</button>
+          <button className="tbtn" onClick={() => openSetup(true)} title="Highlight differences against a saved setup file"><Icon name="compare" />Compare…</button>
+          {baseline && <span className="compare-chip" title={`Comparing with ${baseline.name}`}>vs. {baseline.name}
+            <button onClick={() => setBaseline(null)} title="Clear compare" aria-label="Clear compare"><Icon name="clear" size={12} /></button></span>}
+        </nav>
+        <div className="tgroup right">
+          <button className="tbtn" disabled title="Planned: cascade S-parameters along a selected path"><Icon name="simulate" />Simulate</button>
+          <button className="tbtn primary" onClick={() => setExportOpen(true)} title="SVG / PDF: lab sheet (A4/A3) or journal figure"><Icon name="export" />Export…</button>
+        </div>
+      </header>
+      <div className="main">
+        <Palette setup={setup} update={update} />
+        <div className="canvas" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+          <WireActions.Provider value={wireActions}>
+           <EditContext.Provider value={update}>
+            <ReactFlow
+              nodes={rfNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+              onNodesChange={onNodesChange} onNodeDragStop={onNodeDragStop}
+              onConnect={onConnect} onDelete={onDelete}
+              edgesReconnectable reconnectRadius={reconnectRadius}
+              onReconnectStart={onReconnectStart} onReconnect={onReconnect} onReconnectEnd={onReconnectEnd}
+              onNodeClick={(_, n) => n.type === 'component' && !n.id.startsWith('ghost:') && setSelection({ kind: 'component', id: n.id })}
+              onEdgeClick={(_, e) => !e.id.startsWith('ghost:') && setSelection({ kind: 'connection', id: e.id })}
+              onPaneClick={() => setSelection(null)}
+              onEdgeContextMenu={onEdgeContextMenu} onNodeContextMenu={onNodeContextMenu}
+              onPaneContextMenu={closeMenu} onMoveStart={closeMenu}
+              connectionMode={ConnectionMode.Loose}
+              snapToGrid snapGrid={[5, 5]}
+              deleteKeyCode={['Delete', 'Backspace']}
+              minZoom={0.1} maxZoom={3}
+              fitView fitViewOptions={FIT} defaultViewport={EMPTY_VIEW}
+              forceColorMode="light"
+              proOptions={{ hideAttribution: true }}
+            >
+              <StageBands stages={setup.stages} />
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="rgba(71, 85, 105, .28)" bgColor="transparent" />
+              {ui.minimap && (
+                <MiniMap pannable zoomable position="bottom-left" ariaLabel="Overview"
+                  nodeColor={(n) => (n.data as ComponentNodeData).color ?? '#94a3b8'} nodeBorderRadius={2}
+                  maskColor="rgba(241, 245, 249, .7)" />
+              )}
+              <Panel position="bottom-right" className="zoombar">
+                <button onClick={() => zoomOut({ duration: 150 })} title="Zoom out (scroll wheel)" aria-label="Zoom out"><Icon name="minus" /></button>
+                <button className="zoompct" onClick={() => zoomTo(1, { duration: 200 })}
+                  title="Zoom to 100 %">{zoomPct} %</button>
+                <button onClick={() => zoomIn({ duration: 150 })} title="Zoom in (scroll wheel)" aria-label="Zoom in"><Icon name="plus" /></button>
+                <span className="zsep" />
+                <button onClick={() => fitAll(200)} title="Fit all elements in view" aria-label="Fit view"><Icon name="fit" /></button>
+                <button className={ui.minimap ? 'on' : undefined} onClick={() => setUi((u) => ({ ...u, minimap: !u.minimap }))}
+                  title={ui.minimap ? 'Hide overview map' : 'Show overview map'} aria-pressed={!!ui.minimap} aria-label="Overview map"><Icon name="map" /></button>
+              </Panel>
+            </ReactFlow>
+           </EditContext.Provider>
+          </WireActions.Provider>
+          {setup.components.length === 0 && (
+            <div className="empty-state">
+              <div className="empty-title">Empty setup</div>
+              <div>Drag components from the palette onto a temperature stage,<br />then connect their ports by dragging from one port to another.</div>
+              <div className="empty-actions">
+                <button className="tbtn" onClick={loadExample}><Icon name="example" />Load the Cooldown 18 example</button>
+              </div>
+            </div>
+          )}
+          {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
+          {dropMsg && <div className={`drop-msg${dropMsg.ok ? '' : ' warn'}`} role="status" onClick={() => setDropMsg(null)}>{dropMsg.text}</div>}
+        </div>
+        <Inspector setup={setup} selection={selection} diff={diff} compareName={baseline?.name} update={update} select={setSelection}
+          tagFilter={tagFilter} setTagFilter={setTagFilter} />
+      </div>
+      <footer className="statusbar">
+        <span>{setup.components.length} element{setup.components.length === 1 ? '' : 's'}</span>
+        <span>{nWires} wire{nWires === 1 ? '' : 's'}</span>
+        {orphanIds.size > 0 && <span className="warn" title="Wires to a port that no longer exists; listed in the setup inspector">{orphanIds.size} orphaned</span>}
+        <span>{setup.stages.length} stages</span>
+        {(setup.customTypes?.length ?? 0) > 0 && <span>{setup.customTypes!.length} custom type{setup.customTypes!.length === 1 ? '' : 's'}</span>}
+        {diff && <span className="diffnote">comparing with {baseline?.name}</span>}
+        <span className="grow" />
+        <span>zoom {zoomPct} %</span>
+        <span className={saved && !saved.ok ? 'warn' : undefined}
+          title={`The current setup is kept in this browser's storage (${saved?.where === 'localstorage' ? 'localStorage: IndexedDB unavailable' : 'IndexedDB'}) and restored on reload. Use Save to keep a file.${saved ? ` Size ${formatBytes(saved.bytes)}.` : ''}`}>
+          {saved ? (saved.ok ? `Autosaved ${saved.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : `Autosave failed (${saved.error ?? 'browser storage full or unavailable'}) — use Save`) : 'Autosave'}
+        </span>
+      </footer>
+      {folderOpen && <DatasheetsFolderDialog onClose={() => setFolderOpen(false)} />}
+      {exportOpen && <Suspense fallback={null}><ExportDialog setup={setup} onClose={closeExport} /></Suspense>}
+    </div>
+  );
+}
+
+export default function App() {
+  // The autosave is read asynchronously (IndexedDB); the editor starts once it is known.
+  const [initial, setInitial] = useState<Setup>();
+  useEffect(() => { let live = true; loadInitial().then((s) => { if (live) setInitial(s); }); return () => { live = false; }; }, []);
+  if (!initial) return <div className="app-loading">Loading…</div>;
+  return <ReactFlowProvider><Editor initial={initial} /></ReactFlowProvider>;
+}

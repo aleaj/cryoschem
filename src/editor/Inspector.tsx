@@ -1,0 +1,738 @@
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { categoryColor } from '../model/categories';
+import { Icon } from './icons';
+import { allTypes, typeOf } from '../library/registry';
+import type { SetupDiff } from '../model/diff';
+import { MAX_DEVICE_PORTS_PER_SIDE } from '../library/componentTypes';
+import { baseSize, placedPorts, ROTATIONS, rotationOf, SCALE_MAX, SCALE_MIN, scaleOf, transformComponents } from '../layout/geometry';
+import { effectiveParams, isWired, newId, orphanedConnections, partOf, portsOf, typePortsOf } from '../model/resolve';
+import type { CablePart, Connection, Instance, ParamValue, Part, PortDef, Setup } from '../model/types';
+import { dataSources } from '../sim/models';
+import { portsFromFilename } from '../sim/touchstone';
+import { SymbolSvg } from '../symbols/Symbol';
+import { SParamPlot } from './SParamPlot';
+import { AttachmentList } from './Attachments';
+import { CategoryColorPicker } from './CategoryColorPicker';
+import { TagChip, TagsPanel } from './Tags';
+import { tagsOf } from '../model/tags';
+import { elementAttachments, fileUsed } from '../model/attachments';
+import { defaultMaterialColor, MATERIAL_SUGGESTIONS, materialColor, materialOverride, setMaterialColor } from '../model/materials';
+
+export type Selection = { kind: 'component' | 'connection'; id: string } | null;
+
+interface Props {
+  setup: Setup;
+  selection: Selection;
+  diff?: SetupDiff;
+  compareName?: string;
+  /** One call = one undo step; calls passing the same `coalesce` key within ~1 s merge (typing in a field). */
+  update: (fn: (s: Setup) => Setup, coalesce?: string) => void;
+  select: (s: Selection) => void;
+  /** Tag highlight filter (App state; view only). */
+  tagFilter?: string | null;
+  setTagFilter?: (id: string | null) => void;
+}
+
+export function Inspector(props: Props) {
+  const { setup, selection } = props;
+  if (selection?.kind === 'component') {
+    const inst = setup.components.find((c) => c.id === selection.id);
+    if (inst) return <ComponentInspector {...props} inst={inst} />;
+  }
+  if (selection?.kind === 'connection') {
+    const conn = setup.connections.find((c) => c.id === selection.id);
+    if (conn) return <ConnectionInspector {...props} conn={conn} />;
+  }
+  return <SetupInspector {...props} />;
+}
+
+// ───────────────────────── helpers ─────────────────────────
+
+/** A labelled field; `unit` is shown inside the input's right edge. */
+const Field = ({ label, children, hint, unit }: { label: string; children: ReactNode; hint?: string; unit?: string }) => (
+  <label className="field"><span className="flabel">{label}</span>
+    {unit ? <span className="withunit">{children}<span className="unit">{unit}</span></span> : children}
+    {hint && <span className="hint">{hint}</span>}</label>
+);
+
+// Collapsed inspector sections (by title without a trailing count), remembered in this browser.
+const COLLAPSED_KEY = 'cryoschem:inspector:collapsed';
+const collapsedSections: Set<string> = (() => {
+  try { const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]'); return new Set(Array.isArray(v) ? v : []); }
+  catch { return new Set<string>(); }
+})();
+const sectionKey = (title: string) => title.replace(/s*(.*)s*$/, '');
+
+const Section = ({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) => {
+  const key = sectionKey(title);
+  const [open, setOpen] = useState(() => !collapsedSections.has(key));
+  const toggle = () => {
+    if (open) collapsedSections.add(key); else collapsedSections.delete(key);
+    try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsedSections].sort())); } catch { /* ignore */ }
+    setOpen(!open);
+  };
+  return (
+    <section className={`isec${open ? '' : ' closed'}`}>
+      <h3>
+        <button className="isec-toggle" onClick={toggle} aria-expanded={open} title={open ? 'Collapse' : 'Expand'}>
+          <Icon name="chevron" size={12} className="icon chev" />{title}
+        </button>
+        {right && open && <span className="h3right">{right}</span>}
+      </h3>
+      {open && <div className="isec-body">{children}</div>}
+    </section>
+  );
+};
+
+/** Colour chip + category name. */
+export const CategoryTag = ({ setup, category }: { setup: Setup; category: string }) => {
+  const c = categoryColor(setup, category);
+  return <span className="cattag" title={c ? `Category "${category}" (${c})` : `Category "${category}" (no colour)`}>
+    <span className={`chip${c ? '' : ' none'}`} style={c ? { background: c } : undefined} />{category}</span>;
+};
+
+function readTextFile(accept: string): Promise<{ name: string; text: string } | undefined> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      resolve(f ? { name: f.name, text: await f.text() } : undefined);
+    };
+    input.click();
+  });
+}
+
+/** Store a Touchstone file in setup.files under a unique name. */
+async function attachTouchstone(update: Props['update'], prefix: string): Promise<string | undefined> {
+  const f = await readTextFile('.s1p,.s2p,.s3p,.s4p,.s5p,.s6p,.s7p,.s8p,.snp');
+  if (!f) return undefined;
+  if (!portsFromFilename(f.name)) { alert('Expected a Touchstone file named *.sNp'); return undefined; }
+  const key = `${prefix}/${f.name}`;
+  update((s) => ({ ...s, files: { ...s.files, [key]: f.text } }));
+  return key;
+}
+
+function dropFileIfUnused(s: Setup, key?: string): Setup {
+  if (!key || fileUsed(s, key)) return s;
+  const files = { ...s.files };
+  delete files[key];
+  return { ...s, files };
+}
+
+function removeConnection(update: Props['update'], id: string) {
+  update((s) => (s.connections.some((c) => c.id === id) ? { ...s, connections: s.connections.filter((c) => c.id !== id) } : s));
+}
+
+/**
+ * Wires to a component or port that no longer exists (e.g. after reducing switch throws). React Flow cannot
+ * draw them, so this list is the only place they show up. `component` restricts it to wires of one element.
+ */
+function OrphanList({ setup, update, component }: Pick<Props, 'setup' | 'update'> & { component?: string }) {
+  const all = orphanedConnections(setup);
+  const list = component ? all.filter((w) => w.from.component === component || w.to.component === component) : all;
+  if (!list.length) return null;
+  const ids = new Set(list.map((w) => w.id));
+  const exists = (r: Connection['from']) => {
+    const c = setup.components.find((x) => x.id === r.component);
+    return !!c && portsOf(c, setup).some((p) => p.id === r.port);
+  };
+  const end = (r: Connection['from']) => (
+    <span className={exists(r) ? undefined : 'orphan-end'} title={exists(r) ? undefined : 'This port or element no longer exists'}>
+      <code>{r.component}</code>.<span className="pname">{r.port}</span>
+    </span>
+  );
+  return (
+    <Section title={`Orphaned wires (${list.length})`} right={list.length > 1
+      ? <button onClick={() => update((s) => ({ ...s, connections: s.connections.filter((c) => !ids.has(c.id)) }))}>delete all</button>
+      : undefined}>
+      <div className="hint" style={{ marginTop: 0, marginBottom: 4 }}>Connected to a port that no longer exists; not drawn on the canvas.</div>
+      <ul className="conns">
+        {list.map((w) => (
+          <li key={w.id}>{end(w.from)} → {end(w.to)} <span className="muted">({w.id})</span>
+            <button className="xbtn" title="Delete this connection" onClick={() => removeConnection(update, w.id)}>×</button></li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+// ───────────────────────── component ─────────────────────────
+
+function ComponentInspector({ setup, inst, update, select, diff }: Props & { inst: Instance }) {
+  const type = typeOf(inst.type, setup);
+  const part = partOf(inst, setup);
+  const eff = effectiveParams(inst, setup);
+  const partsOfType = setup.parts.filter((p) => p.type === inst.type);
+  const d = diff?.components[inst.id];
+
+  const patch = (p: Partial<Instance>) =>
+    update((s) => ({ ...s, components: s.components.map((c) => (c.id === inst.id ? { ...c, ...p } : c)) }), `c:${inst.id}:${Object.keys(p).join()}`);
+  const patchPart = (p: Partial<Part>) =>
+    update((s) => ({ ...s, parts: s.parts.map((x) => (x.id === part!.id ? { ...x, ...p } : x)) }), `p:${part!.id}:${Object.keys(p).join()}`);
+  const setParam = (key: string, raw: string, kind: string) => {
+    const params = { ...(inst.params ?? {}) };
+    if (raw === '') delete params[key];
+    else params[key] = kind === 'number' ? Number(raw) : kind === 'boolean' ? raw === 'true' : raw;
+    update((s) => ({ ...s, components: s.components.map((c) => (c.id === inst.id ? { ...c, params: Object.keys(params).length ? params : undefined } : c)) }), `c:${inst.id}:param:${key}`);
+  };
+  /** Set several instance parameters in one undo step (undefined removes the override). Reads the current document. */
+  const setParams = (patchParams: Record<string, ParamValue | undefined>, coalesce?: string) =>
+    update((s) => ({
+      ...s,
+      components: s.components.map((c) => {
+        if (c.id !== inst.id) return c;
+        const params = { ...(c.params ?? {}) };
+        for (const [k, v] of Object.entries(patchParams)) { if (v === undefined) delete params[k]; else params[k] = v; }
+        return { ...c, params: Object.keys(params).length ? params : undefined };
+      }),
+    }), coalesce);
+  const isDevice = inst.type === 'device';
+  const shownParams = (type?.params ?? []).filter((pd) => !(isDevice && DEVICE_COUNT_KEYS.includes(pd.key)));
+
+  const newPart = () => {
+    const id = newId(inst.type, setup.parts.map((p) => p.id));
+    const p: Part = { id, type: inst.type, model: `New ${type?.name.toLowerCase() ?? 'part'}`, params: { ...(inst.params ?? {}) } };
+    update((s) => ({
+      ...s, parts: [...s.parts, p],
+      components: s.components.map((c) => (c.id === inst.id ? { ...c, part: id, params: undefined } : c)),
+    }));
+  };
+
+  const conns = setup.connections.filter((c) => c.from.component === inst.id || c.to.component === inst.id);
+  const nameOf = (id: string) => {
+    const c = setup.components.find((x) => x.id === id);
+    return c ? (c.label ?? `${typeOf(c.type, setup)?.name ?? c.type}`) + ` (${c.id})` : id;
+  };
+  /** "readout (1)" for a named port, "1" otherwise. */
+  const portName = (r: Connection['from']) => {
+    const c = setup.components.find((x) => x.id === r.component);
+    const lab = c ? portsOf(c, setup).find((p) => p.id === r.port)?.label : undefined;
+    return lab && lab !== r.port ? `${lab} (${r.port})` : r.port;
+  };
+  const sources = dataSources(inst, setup);
+  const twoPort = type?.flow !== undefined;
+
+  return (
+    <div className="inspector">
+      <div className="ihead">
+        <div className="iglyph">{(() => {
+          // Real (unrotated, unscaled) box size, scaled to fit the header (at most 40 px per 44 units, 80 px wide, 60 px tall).
+          const { width: W, height: Hn } = baseSize(inst, setup), k = Math.min(40 / 44, 80 / W, 60 / Hn);
+          const ports = portsOf(inst, setup);
+          return <SymbolSvg symbol={type?.symbol ?? ''} svg={type?.svg} portCount={ports.length} ports={ports} flip={inst.flip}
+            size={44 * k} width={W * k} height={Hn} />;
+        })()}</div>
+        <div>
+          <div className="ititle">{inst.label || type?.name || inst.type}</div>
+          <div className="isub">{type && <CategoryTag setup={setup} category={type.category} />}{type?.name}{type?.custom ? ' (custom)' : ''} · <code>{inst.id}</code>
+            {tagsOf(setup, inst).map((t) => <span key={t.id} className="cattag" title={`Tag ${t.name}`}><TagChip color={t.color} />{t.name}</span>)}</div>
+        </div>
+      </div>
+      {d && <div className={`diffbox diff-${d.kind}`}>{d.kind === 'changed'
+        ? <>Changed vs. compared version: {d.fields?.map((f) => <div key={f.field}><b>{f.field}</b>: {fmt(f.before)} → {fmt(f.after)}</div>)}</>
+        : <>{d.kind} vs. compared version</>}</div>}
+
+      <Section title="Identity">
+        <Field label="Label"><input value={inst.label ?? ''} placeholder="(none)" onChange={(e) => patch({ label: e.target.value || undefined })} /></Field>
+        <Field label="Specific part" hint="Generic → catalogue model → this physical unit">
+          <div className="row">
+            <select value={inst.part ?? ''} onChange={(e) => patch({ part: e.target.value || undefined })}>
+              <option value="">— generic {type?.name.toLowerCase()} —</option>
+              {partsOfType.map((p) => <option key={p.id} value={p.id}>{p.manufacturer ? `${p.manufacturer} ` : ''}{p.model}</option>)}
+            </select>
+            <button onClick={newPart} title="Create a catalogue part from this element">＋</button>
+          </div>
+        </Field>
+        <Field label="Serial number"><input value={inst.serial ?? ''} onChange={(e) => patch({ serial: e.target.value || undefined })} /></Field>
+        <div className="row2">
+          <Field label="Stage">
+            <select value={inst.stage} onChange={(e) => patch({ stage: e.target.value })}>
+              {setup.stages.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Line">
+            <select value={inst.line ?? ''} onChange={(e) => patch({ line: e.target.value || undefined })}>
+              <option value="">—</option>
+              {setup.lines.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+            </select>
+          </Field>
+        </div>
+        {twoPort && (
+          <label className="check"><input type="checkbox" checked={!!inst.flip} onChange={(e) => patch({ flip: e.target.checked || undefined })} />
+            Mounted flipped (signal flows upward, port 1 at the bottom)</label>
+        )}
+        <Placement inst={inst} update={update} />
+      </Section>
+
+      {part && (
+        <Section title="Part (catalogue)" right={part.datasheetUrl ? <a href={part.datasheetUrl} target="_blank" rel="noreferrer">datasheet ↗</a> : undefined}>
+          <div className="row2">
+            <Field label="Manufacturer"><input value={part.manufacturer ?? ''} onChange={(e) => patchPart({ manufacturer: e.target.value || undefined })} /></Field>
+            <Field label="Model"><input value={part.model} onChange={(e) => patchPart({ model: e.target.value })} /></Field>
+          </div>
+          <Field label="Datasheet URL"><input value={part.datasheetUrl ?? ''} placeholder="https://…" onChange={(e) => patchPart({ datasheetUrl: e.target.value || undefined })} /></Field>
+          <Field label="Vendor / datasheet S-parameters">
+            <div className="row">
+              <span className="filename">{part.touchstone ?? 'none'}</span>
+              <button onClick={async () => { const k = await attachTouchstone(update, `parts/${part.id}`); if (k) patchPart({ touchstone: k }); }}>Attach .sNp</button>
+              {part.touchstone && <button onClick={() => update((s) => dropFileIfUnused({ ...s, parts: s.parts.map((x) => x.id === part.id ? { ...x, touchstone: undefined } : x) }, part.touchstone))}>✕</button>}
+            </div>
+          </Field>
+          {type && type.params.length > 0 && (
+            <div className="params">
+              {type.params.map((pd) => (
+                <Field key={pd.key} label={`Nominal ${pd.label.toLowerCase()}`} unit={pd.unit}>
+                  <input value={String(part.params?.[pd.key] ?? '')} placeholder={pd.default !== undefined ? String(pd.default) : ''}
+                    onChange={(e) => {
+                      const params = { ...(part.params ?? {}) };
+                      if (e.target.value === '') delete params[pd.key]; else params[pd.key] = pd.kind === 'number' ? Number(e.target.value) : e.target.value;
+                      patchPart({ params });
+                    }} />
+                </Field>
+              ))}
+            </div>
+          )}
+          <Field label="Part notes"><textarea rows={2} value={part.notes ?? ''} onChange={(e) => patchPart({ notes: e.target.value || undefined })} /></Field>
+          <div className="muted small">Used by {setup.components.filter((c) => c.part === part.id).length} element(s) in this setup.</div>
+        </Section>
+      )}
+
+      {(() => {
+        const a = elementAttachments(inst, setup);
+        const n = a.part.length + a.unit.length;
+        return (
+          <Section title={n ? `Datasheets / manuals (${n})` : 'Datasheets / manuals'}>
+            <AttachmentList setup={setup} inst={inst} update={update} />
+          </Section>
+        );
+      })()}
+
+      {isDevice && <DeviceGeometry key={inst.id} inst={inst} eff={eff} setParams={setParams} />}
+
+      {shownParams.length > 0 && (
+        <Section title="Parameters (this unit)">
+          <div className="params">
+            {shownParams.map((pd) => (
+              <Field key={pd.key} label={pd.kind !== 'number' && pd.unit ? `${pd.label} (${pd.unit})` : pd.label} unit={pd.kind === 'number' ? pd.unit : undefined}>
+                {pd.kind === 'boolean' ? (
+                  <select value={inst.params?.[pd.key] === undefined ? '' : String(inst.params[pd.key] === true)}
+                    onChange={(e) => setParam(pd.key, e.target.value, pd.kind)}>
+                    <option value="">{`${eff[pd.key] === true ? 'yes' : 'no'} (${part && part.params?.[pd.key] !== undefined ? 'from part' : 'default'})`}</option>
+                    <option value="true">yes</option>
+                    <option value="false">no</option>
+                  </select>
+                ) : (
+                  <input value={inst.params?.[pd.key] !== undefined ? String(inst.params[pd.key]) : ''}
+                    placeholder={eff[pd.key] !== undefined ? `${eff[pd.key]}${part ? ' (from part)' : ''}` : ''}
+                    onChange={(e) => setParam(pd.key, e.target.value, pd.kind)} />
+                )}
+              </Field>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      <PortNames setup={setup} inst={inst} update={update} />
+
+      <Section title="S-parameters">
+        <div className="row">
+          <span className="filename">{inst.measured?.file ? `measured: ${inst.measured.file.split('/').pop()}` : 'no measurement of this unit'}</span>
+          <button onClick={async () => { const k = await attachTouchstone(update, `measured/${inst.id}`); if (k) patch({ measured: { ...(inst.measured ?? {}), file: k } }); }}>Attach measured .sNp</button>
+          {inst.measured && <button onClick={() => update((s) => dropFileIfUnused({ ...s, components: s.components.map((c) => c.id === inst.id ? { ...c, measured: undefined } : c) }, inst.measured?.file))}>✕</button>}
+        </div>
+        {inst.measured && (
+          <div className="row2">
+            <Field label="Measured at"><input value={inst.measured.temperature ?? ''} placeholder="e.g. 4 K, RT" onChange={(e) => patch({ measured: { ...inst.measured!, temperature: e.target.value || undefined } })} /></Field>
+            <Field label="Date"><input type="date" value={inst.measured.date ?? ''} onChange={(e) => patch({ measured: { ...inst.measured!, date: e.target.value || undefined } })} /></Field>
+          </div>
+        )}
+        {sources.filter((s) => 'error' in s.result).map((s) => <div key={s.label} className="error">{s.label}: {(s.result as { error: string }).error}</div>)}
+        {(() => {
+          const ok = sources.filter((s) => !('error' in s.result));
+          return ok.length
+            ? <SParamPlot key={inst.id + ok.map((s) => s.label).join()} traces={ok.map((s) => ({ label: s.label, dashed: s.dashed, net: s.result as never }))} />
+            : <div className="muted small">No data. Attach a measured Touchstone file, or a vendor file on the part.</div>;
+        })()}
+      </Section>
+
+      <Section title="Connections">
+        {conns.length === 0 && <div className="muted small">Not connected.</div>}
+        <ul className="conns">
+          {portsOf(inst, setup).map((p) => {
+            const c = conns.filter((x) => (x.from.component === inst.id && x.from.port === p.id) || (x.to.component === inst.id && x.to.port === p.id));
+            return c.map((x) => {
+              const other = x.from.component === inst.id && x.from.port === p.id ? x.to : x.from;
+              return <li key={x.id + p.id}><span className="pname">{p.label ?? p.id}</span> → <a onClick={() => select({ kind: 'component', id: other.component })}>{nameOf(other.component)}</a> port {portName(other)}
+                {' '}<a className="muted" onClick={() => select({ kind: 'connection', id: x.id })}>[cable]</a>
+                <button className="xbtn" title="Delete this connection" onClick={() => removeConnection(update, x.id)}>×</button></li>;
+            });
+          })}
+        </ul>
+      </Section>
+      <OrphanList setup={setup} update={update} component={inst.id} />
+
+      <Section title="Notes">
+        <textarea rows={3} value={inst.notes ?? ''} onChange={(e) => patch({ notes: e.target.value || undefined })} />
+      </Section>
+      <button className="danger" onClick={() => {
+        update((s) => ({ ...s, components: s.components.filter((c) => c.id !== inst.id), connections: s.connections.filter((c) => c.from.component !== inst.id && c.to.component !== inst.id) }));
+        select(null);
+      }}>Delete element</button>
+    </div>
+  );
+}
+
+// ───────────────────────── placement (rotation / scale) ─────────────────────────
+
+/**
+ * Rotation and drawing scale of the element (Instance.rotation / Instance.scale; layout only, not a hardware
+ * change). Both act about the box centre. Each button / choice is one undo step; dragging the slider or typing
+ * in the scale field merges into one.
+ */
+function Placement({ inst, update }: { inst: Instance; update: Props['update'] }) {
+  const rot = rotationOf(inst), sc = scaleOf(inst);
+  const ids = new Set([inst.id]);
+  const rotate = (delta: number) => update((s) => transformComponents(s, ids, { delta }));
+  const setScale = (v: number, coalesce?: string) => {
+    if (!Number.isFinite(v) || v <= 0) return;
+    const k = Math.min(SCALE_MAX, Math.max(SCALE_MIN, Math.round(v * 100) / 100));
+    update((s) => transformComponents(s, ids, { scale: k }), coalesce);
+  };
+  return (
+    <div className="placement">
+      {/* Not <Field> (a <label>): clicking its text would press the first button. */}
+      <div className="field"><span className="flabel">Rotation</span>
+        <div className="row">
+          <button onClick={() => rotate(-90)} title="Rotate 90° counter-clockwise (Shift+R)" aria-label="Rotate counter-clockwise">⟲</button>
+          <select value={rot} onChange={(e) => rotate(Number(e.target.value) - rot)} aria-label="Rotation">
+            {ROTATIONS.map((r) => <option key={r} value={r}>{r}°</option>)}
+          </select>
+          <button onClick={() => rotate(90)} title="Rotate 90° clockwise (R)" aria-label="Rotate clockwise">⟳</button>
+        </div>
+        <span className="hint">Clockwise about the centre, applied after flip. Keys: R, Shift+R.</span>
+      </div>
+      <div className="field"><span className="flabel">Size</span>
+        <div className="row">
+          <input key={sc} type="number" className="num" min={SCALE_MIN} max={SCALE_MAX} step={0.1} defaultValue={sc} aria-label="Scale factor"
+            onBlur={(e) => setScale(Number(e.target.value))}
+            onKeyDown={(e) => { if (e.key === 'Enter') setScale(Number((e.target as HTMLInputElement).value)); }} />
+          <button onClick={() => setScale(1)} disabled={sc === 1} title="Reset size (1×)">1×</button>
+        </div>
+        <span className="hint">{SCALE_MIN}–{SCALE_MAX} × the drawn size. Layout only.</span>
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── port names ─────────────────────────
+
+const SIDE_SHORT: Record<PortDef['side'], string> = { top: 'top', bottom: 'bottom', left: 'left', right: 'right' };
+const FLIP_SIDE: Record<PortDef['side'], PortDef['side']> = { top: 'bottom', bottom: 'top', left: 'left', right: 'right' };
+
+/**
+ * Display names of this unit's ports (Instance.portLabels). Ids stay fixed (connections refer to them);
+ * an empty name falls back to the type's label, else the id. Typing in one field is one undo step.
+ */
+function PortNames({ setup, inst, update }: Pick<Props, 'setup' | 'update'> & { inst: Instance }) {
+  const ports = typePortsOf(inst, setup);
+  if (!ports.length) return null;
+  // Side as drawn (after flip and rotation).
+  const drawnSide = new Map(placedPorts(inst, setup).ports.map((p) => [p.id, p.side]));
+  const setName =(portId: string, value: string) => update((s) => ({
+    ...s,
+    components: s.components.map((c) => {
+      if (c.id !== inst.id) return c;
+      const names = { ...(c.portLabels ?? {}) };
+      if (value.trim() === '') delete names[portId]; else names[portId] = value;
+      if ((c.portLabels?.[portId] ?? '') === (names[portId] ?? '')) return c;
+      return { ...c, portLabels: Object.keys(names).length ? names : undefined };
+    }),
+  }), `c:${inst.id}:portLabel:${portId}`);
+  // Instance.hiddenPorts: unused ports not drawn (stored in the type's port order; a wired port can't be hidden).
+  const hidden = new Set(inst.hiddenPorts ?? []);
+  const setHidden = (next: Set<string>) => update((s) => ({
+    ...s,
+    components: s.components.map((c) => {
+      if (c.id !== inst.id) return c;
+      const list = ports.map((p) => p.id).filter((id) => next.has(id));
+      const { hiddenPorts: _, ...rest } = c;
+      return list.length ? { ...rest, hiddenPorts: list } : rest;
+    }),
+  }));
+  const toggleHidden = (id: string, hide: boolean) => { const n = new Set(hidden); if (hide) n.add(id); else n.delete(id); setHidden(n); };
+  const unwired = ports.filter((p) => !isWired(inst, p.id, setup)).map((p) => p.id);
+  return (
+    <Section title={`Ports (${ports.length}${hidden.size ? `, ${hidden.size} hidden` : ''})`}>
+      <div className="hint">
+        <button onClick={() => setHidden(new Set(unwired))} disabled={!unwired.some((id) => !hidden.has(id))}>Hide unwired</button>{' '}
+        <button onClick={() => setHidden(new Set())} disabled={!hidden.size}>Show all</button>
+      </div>
+      <table className="tbl ports-tbl">
+        <thead><tr><th title="Drawn (untick to hide an unused port)">Shown</th><th>Port</th><th>Side</th><th>Name on this unit</th></tr></thead>
+        <tbody>
+          {ports.map((p) => {
+            const side = drawnSide.get(p.id) ?? (inst.flip ? FLIP_SIDE[p.side] : p.side);
+            const v = inst.portLabels?.[p.id] ?? '';
+            const wired = isWired(inst, p.id, setup);
+            return (
+              <tr key={p.id}>
+                <td><input type="checkbox" checked={wired || !hidden.has(p.id)} disabled={wired}
+                  title={wired ? 'Has a wire: always shown' : 'Show this port'} aria-label={`Show port ${p.id}`}
+                  onChange={(e) => toggleHidden(p.id, !e.target.checked)} /></td>
+                <td><span className="pname">{p.id}</span></td>
+                <td className="small">{SIDE_SHORT[side]}{p.kind && p.kind !== 'rf' ? <span className="muted"> · {p.kind === 'dc-bus' ? 'loom' : p.kind === 'dc-pin' ? 'pin' : 'pair'}</span> : null}</td>
+                <td><input value={v} placeholder={p.label ?? p.id} aria-label={`Name of port ${p.id}`}
+                  onChange={(e) => setName(p.id, e.target.value)}
+                  onBlur={(e) => { if (e.target.value !== e.target.value.trim()) setName(p.id, e.target.value.trim()); }} /></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="hint">Names are for display only; wires stay attached to the port ids. Hidden ports are not drawn; a port with a wire is always shown.</div>
+    </Section>
+  );
+}
+
+// ───────────────────────── sample / device geometry ─────────────────────────
+
+/** Device parameters that set the number of ports per side (edited in the Geometry section). */
+const DEVICE_COUNT_KEYS = ['ports', 'portsBottom', 'portsLeft', 'portsRight'];
+type DevicePreset = 'generic' | 'pcb6' | '2x6' | 'custom';
+const DEVICE_PRESETS: { id: DevicePreset; label: string }[] = [
+  { id: 'generic', label: 'Generic n-port (top)' },
+  { id: 'pcb6', label: 'PCB 6-port (6 on top)' },
+  { id: '2x6', label: '2×6 (6 left + 6 right)' },
+  { id: 'custom', label: 'Custom' },
+];
+
+function DeviceGeometry({ inst, eff, setParams }: {
+  inst: Instance; eff: Record<string, ParamValue>;
+  setParams: (p: Record<string, ParamValue | undefined>, coalesce?: string) => void;
+}) {
+  const [choice, setChoice] = useState<DevicePreset | null>(null);
+  const n = (k: string, d: number) => (Number.isFinite(Number(eff[k])) ? Math.round(Number(eff[k])) : d);
+  const t = n('ports', 2), b = n('portsBottom', 0), l = n('portsLeft', 0), r = n('portsRight', 0);
+  const topOnly = b === 0 && l === 0 && r === 0;
+  const fits: Record<DevicePreset, boolean> = {
+    generic: topOnly, pcb6: topOnly && t === 6, '2x6': t === 0 && b === 0 && l === 6 && r === 6, custom: true,
+  };
+  // The explicit choice wins while it still describes the counts (e.g. "Custom" with 6 on top);
+  // otherwise the counts decide (top-only counts show as the generic n-port).
+  const mode: DevicePreset = choice && fits[choice] ? choice : fits['2x6'] ? '2x6' : topOnly ? 'generic' : 'custom';
+  const pick = (p: DevicePreset) => {
+    setChoice(p);
+    if (p === 'generic') setParams({ ports: t > 0 ? t : 2, portsBottom: 0, portsLeft: 0, portsRight: 0 });
+    else if (p === 'pcb6') setParams({ ports: 6, portsBottom: 0, portsLeft: 0, portsRight: 0 });
+    else if (p === '2x6') setParams({ ports: 0, portsBottom: 0, portsLeft: 6, portsRight: 6 });
+  };
+  const countField = (key: string, label: string) => (
+    <Field key={key} label={label}>
+      <input type="number" min={0} max={MAX_DEVICE_PORTS_PER_SIDE} step={1}
+        value={inst.params?.[key] !== undefined ? String(inst.params[key]) : ''}
+        placeholder={String(eff[key] ?? 0)}
+        onChange={(e) => setParams({ [key]: e.target.value === '' ? undefined : Number(e.target.value) }, `c:${inst.id}:param:${key}`)} />
+    </Field>
+  );
+  return (
+    <Section title="Geometry">
+      <Field label="Port layout" hint={`Ports: top 1…, bottom B1…, left L1…, right R1… (0–${MAX_DEVICE_PORTS_PER_SIDE} per side).`}>
+        <select value={mode} onChange={(e) => pick(e.target.value as DevicePreset)}>
+          {DEVICE_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+      </Field>
+      {mode === 'generic' && <div className="params">{countField('ports', 'Ports on top (n)')}</div>}
+      {mode === 'custom' && (
+        <div className="params">
+          {countField('ports', 'Top')}{countField('portsBottom', 'Bottom')}
+          {countField('portsLeft', 'Left')}{countField('portsRight', 'Right')}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+// ───────────────────────── connection / cable ─────────────────────────
+
+function ConnectionInspector({ setup, conn, update, select, diff }: Props & { conn: Connection }) {
+  const cable = conn.cable ?? {};
+  const cablePart = setup.cables.find((c) => c.id === cable.part);
+  const patch = (p: Partial<NonNullable<Connection['cable']>>) => {
+    const next = { ...cable, ...p };
+    (Object.keys(next) as (keyof typeof next)[]).forEach((k) => next[k] === undefined && delete next[k]);
+    update((s) => ({ ...s, connections: s.connections.map((c) => c.id === conn.id ? { ...c, cable: Object.keys(next).length ? next : undefined } : c) }), `w:${conn.id}:${Object.keys(p).join()}`);
+  };
+  const patchCable = (p: Partial<CablePart>) => update((s) => ({
+    ...s,
+    cables: s.cables.map((c) => {
+      if (c.id !== cablePart!.id) return c;
+      const n: CablePart = { ...c, ...p };
+      (Object.keys(n) as (keyof CablePart)[]).forEach((k) => n[k] === undefined && delete n[k]);
+      return n;
+    }),
+  }), `cable:${cablePart!.id}:${Object.keys(p).join()}`);
+  const del = () => { removeConnection(update, conn.id); select(null); };
+  const end = (r: Connection['from']) => {
+    const c = setup.components.find((x) => x.id === r.component);
+    return <a onClick={() => select({ kind: 'component', id: r.component })}>{c?.label ?? typeOf(c?.type ?? '', setup)?.name ?? r.component} <code>{r.component}</code></a>;
+  };
+  const d = diff?.connections[conn.id];
+  return (
+    <div className="inspector">
+      <div className="ihead">
+        <div><div className="ititle">Connection / cable</div><div className="isub"><code>{conn.id}</code>{tagsOf(setup, conn).map((t) => <span key={t.id} className="cattag" title={`Tag ${t.name}`}><TagChip color={t.color} />{t.name}</span>)}</div></div>
+        <button className="danger top" onClick={del} title="Delete this connection (also: Delete key, × on the wire, right-click)">Delete connection</button>
+      </div>
+      {d && <div className={`diffbox diff-${d.kind}`}>{d.kind} vs. compared version</div>}
+      <Section title="Ends">
+        <div className="small">{end(conn.from)} port {conn.from.port}</div>
+        <div className="small">{end(conn.to)} port {conn.to.port}</div>
+      </Section>
+      <Section title="Cable">
+        <Field label="Cable type">
+          <div className="row">
+            <select value={cable.part ?? ''} onChange={(e) => patch({ part: e.target.value || undefined })}>
+              <option value="">— unspecified —</option>
+              {setup.cables.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <button title="New cable type" onClick={() => {
+              const id = newId('cable', setup.cables.map((c) => c.id));
+              update((s) => ({
+                ...s, cables: [...s.cables, { id, name: 'New cable type' }],
+                connections: s.connections.map((c) => (c.id === conn.id ? { ...c, cable: { ...(c.cable ?? {}), part: id } } : c)),
+              }));
+            }}>＋</button>
+          </div>
+        </Field>
+        <Field label="Length" unit="m"><input type="number" step="0.01" value={cable.lengthM ?? ''} onChange={(e) => patch({ lengthM: e.target.value === '' ? undefined : Number(e.target.value) })} /></Field>
+        <Field label="Notes"><textarea rows={2} value={cable.notes ?? ''} onChange={(e) => patch({ notes: e.target.value || undefined })} /></Field>
+      </Section>
+      {cablePart && (
+        <Section title="Cable type (catalogue)" right={cablePart.datasheetUrl ? <a href={cablePart.datasheetUrl} target="_blank" rel="noreferrer">datasheet ↗</a> : undefined}>
+          <Field label="Name"><input value={cablePart.name} onChange={(e) => patchCable({ name: e.target.value })} /></Field>
+          <div className="row2">
+            <Field label="Kind" hint="Twisted-pair looms are drawn as a bus">
+              <select value={cablePart.kind ?? ''} onChange={(e) => patchCable({ kind: (e.target.value || undefined) as CablePart['kind'] })}>
+                <option value="">— unspecified —</option>
+                <option value="coax">coax</option>
+                <option value="twisted-pair">twisted-pair</option>
+                <option value="other">other</option>
+              </select>
+            </Field>
+            {cablePart.kind === 'twisted-pair' && (
+              <Field label="Pairs"><input type="number" min={1} step={1} value={cablePart.pairs ?? ''}
+                onChange={(e) => patchCable({ pairs: e.target.value === '' ? undefined : Math.max(1, Math.round(Number(e.target.value))) })} /></Field>
+            )}
+          </div>
+          <div className="row2">
+            <Field label="Material" hint="Inner/outer, e.g. SS/SS. Sets the wire colour.">
+              <span className="row">
+                <span className={`mchip${materialColor(setup, cablePart.material) ? '' : ' none'}`}
+                  style={materialColor(setup, cablePart.material) ? ({ '--wire-color': materialColor(setup, cablePart.material) } as CSSProperties) : undefined}
+                  title={materialColor(setup, cablePart.material) ?? 'No colour for this material'} />
+                <input list="cable-materials" value={cablePart.material ?? ''} placeholder="e.g. SS/SS, NbTi, CuNi"
+                  onChange={(e) => patchCable({ material: e.target.value || undefined })} />
+              </span>
+              <datalist id="cable-materials">{MATERIAL_SUGGESTIONS.map((m) => <option key={m} value={m} />)}</datalist>
+            </Field>
+            <Field label="Outer Ø" unit="mm"><input type="number" value={cablePart.diameterMm ?? ''} onChange={(e) => patchCable({ diameterMm: e.target.value === '' ? undefined : Number(e.target.value) })} /></Field>
+          </div>
+          {cablePart.material?.trim() && (
+            // Not a <label> (Field): a click on the hint would activate the picker's first button.
+            <div className="field"><span className="flabel">Wire colour for “{cablePart.material.trim()}”</span>
+              <CategoryColorPicker value={materialColor(setup, cablePart.material)}
+                onChange={(c, live) => {
+                  const name = cablePart.material!.trim();
+                  update((s) => setMaterialColor(s, name, c), live ? `material-colour:${name}` : undefined);
+                }} />
+              <span className="hint">{materialOverride(setup, cablePart.material) ? 'Set for this setup' : defaultMaterialColor(cablePart.material) ? 'Default colour' : 'No colour'};
+                {' '}applies to every cable of this material. Display only, not a hardware change.
+                {materialOverride(setup, cablePart.material) && defaultMaterialColor(cablePart.material) ? ' “No colour” returns to the default.' : ''}</span>
+            </div>
+          )}
+          <Field label="Datasheet URL"><input value={cablePart.datasheetUrl ?? ''} onChange={(e) => patchCable({ datasheetUrl: e.target.value || undefined })} /></Field>
+        </Section>
+      )}
+      <button className="danger" onClick={del}>Delete connection</button>
+    </div>
+  );
+}
+
+// ───────────────────────── setup overview ─────────────────────────
+
+function SetupInspector({ setup, update, diff, compareName, select, tagFilter, setTagFilter }: Props) {
+  const [showParts, setShowParts] = useState(false);
+  const patch = (p: Partial<Setup>) => update((s) => ({ ...s, ...p }), `setup:${Object.keys(p).join()}`);
+  const counts = allTypes(setup).map((t) => [t, setup.components.filter((c) => c.type === t.id).length] as const).filter(([, n]) => n);
+  const removed = diff ? Object.entries(diff.components).filter(([, v]) => v.kind === 'removed') : [];
+  const nDiff = diff ? Object.keys(diff.components).length + Object.keys(diff.connections).length : 0;
+  return (
+    <div className="inspector">
+      <div className="ihead"><div><div className="ititle">{setup.name}</div><div className="isub">Setup · <code>{setup.id}</code> · click an element or cable to inspect it</div></div></div>
+      <OrphanList setup={setup} update={update} />
+      {diff && (
+        <Section title={`Compared with ${compareName ?? 'previous version'}`}>
+          <div className="small">{nDiff === 0 ? 'No hardware changes.' : <>
+            <span className="tag diff-added">added {Object.values(diff.components).filter((v) => v.kind === 'added').length}</span>{' '}
+            <span className="tag diff-changed">changed {Object.values(diff.components).filter((v) => v.kind === 'changed').length}</span>{' '}
+            <span className="tag diff-removed">removed {removed.length}</span>{' '}
+            <span className="muted">· connections ±{Object.keys(diff.connections).length}</span></>}
+          </div>
+          {Object.entries(diff.components).filter(([, v]) => v.kind !== 'removed').map(([id, v]) => (
+            <div key={id} className="small"><a onClick={() => select({ kind: 'component', id })}>{id}</a> — {v.kind}{v.fields ? `: ${v.fields.map((f) => f.field).join(', ')}` : ''}</div>
+          ))}
+          {removed.map(([id]) => <div key={id} className="small">{id} — removed (shown dashed)</div>)}
+        </Section>
+      )}
+      <Section title="Setup">
+        <Field label="Name"><input value={setup.name} onChange={(e) => patch({ name: e.target.value })} /></Field>
+        <div className="row2">
+          <Field label="Fridge"><input value={setup.fridge ?? ''} onChange={(e) => patch({ fridge: e.target.value || undefined })} /></Field>
+          <Field label="Date"><input type="date" value={setup.date ?? ''} onChange={(e) => patch({ date: e.target.value || undefined })} /></Field>
+        </div>
+        <Field label="Notes"><textarea rows={5} value={setup.notes ?? ''} onChange={(e) => patch({ notes: e.target.value || undefined })} /></Field>
+      </Section>
+      <Section title="Temperature stages">
+        <table className="tbl"><thead><tr><th>Stage</th><th>T</th><th>Band height</th></tr></thead><tbody>
+          {setup.stages.map((st) => (
+            <tr key={st.id}>
+              <td><input value={st.label} onChange={(e) => patch({ stages: setup.stages.map((x) => x.id === st.id ? { ...x, label: e.target.value } : x) })} /></td>
+              <td><input value={st.temperature} onChange={(e) => patch({ stages: setup.stages.map((x) => x.id === st.id ? { ...x, temperature: e.target.value } : x) })} /></td>
+              <td><input type="number" step={10} value={st.height} onChange={(e) => patch({ stages: setup.stages.map((x) => x.id === st.id ? { ...x, height: Math.max(40, Number(e.target.value)) } : x) })} /></td>
+            </tr>
+          ))}
+        </tbody></table>
+      </Section>
+      <Section title="Lines" right={<button onClick={() => {
+        const id = newId('line', setup.lines.map((l) => l.id));
+        patch({ lines: [...setup.lines, { id, label: `Line ${setup.lines.length + 1}`, role: 'input' }] });
+      }}>＋ line</button>}>
+        <table className="tbl"><thead><tr><th>Label</th><th>Role</th><th>#</th></tr></thead><tbody>
+          {setup.lines.map((l) => (
+            <tr key={l.id}>
+              <td><input value={l.label} onChange={(e) => patch({ lines: setup.lines.map((x) => x.id === l.id ? { ...x, label: e.target.value } : x) })} /></td>
+              <td><select value={l.role} onChange={(e) => patch({ lines: setup.lines.map((x) => x.id === l.id ? { ...x, role: e.target.value as typeof l.role } : x) })}>
+                {['input', 'output', 'drive', 'flux', 'pump', 'dc', 'other'].map((r) => <option key={r}>{r}</option>)}
+              </select></td>
+              <td className="muted">{setup.components.filter((c) => c.line === l.id).length}</td>
+            </tr>
+          ))}
+        </tbody></table>
+      </Section>
+      <Section title="Tags">
+        <TagsPanel setup={setup} update={update} filter={tagFilter ?? null} setFilter={setTagFilter ?? (() => {})} />
+      </Section>
+      <Section title="Inventory in this setup"right={<a onClick={() => setShowParts(!showParts)}>{showParts ? 'hide parts' : `parts (${setup.parts.length})`}</a>}>
+        <div className="small">{counts.map(([t, n]) => `${n}× ${t.name.toLowerCase()}`).join(' · ')}</div>
+        {showParts && <ul className="conns">{setup.parts.map((p) => (
+          <li key={p.id}><b>{p.manufacturer} {p.model}</b> <span className="muted">({typeOf(p.type, setup)?.name}) · used {setup.components.filter((c) => c.part === p.id).length}×</span>
+            {p.notes && <div className="muted small">{p.notes}</div>}</li>
+        ))}</ul>}
+      </Section>
+    </div>
+  );
+}
+
+const fmt = (v: unknown) => (v === undefined ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v));
