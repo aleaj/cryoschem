@@ -1,0 +1,190 @@
+# <img src="docs/logo.svg" width="36" alt="" align="top"> CryoSchem
+
+A drag-and-drop editor for **dilution-refrigerator wiring diagrams**: RF/microwave and DC lines from room temperature
+through 50 K, 4 K, Still and CP to the mixing chamber. Each element can be generic ("20 dB attenuator"), a specific
+catalogue part (with datasheet) or one physical unit (serial number, measured S-parameters). The diagram exports as a
+lab wall sheet (A4/A3) or as a journal figure (SVG and vector PDF).
+
+It runs locally in the browser; no account, no cloud. Status: **prototype** — see [docs/ROADMAP.md](docs/ROADMAP.md).
+
+![Editor with the Cooldown 18 example: palette, stage bands, tagged lines and the inspector](docs/screenshots/editor.png)
+
+**Why another tool?** We did not find an open-source tool that combines fridge-stage wiring diagrams, per-component
+catalogue data and datasheets, and measured S-parameters. Qucs-S has Touchstone blocks but a circuit-style schematic with
+no stages and no inventory; draw.io draws well and stores custom metadata but knows nothing about S-parameters.
+
+## Contents
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Using the editor](#using-the-editor)
+- [Export](#export)
+- [Datasheets (PDF attachments)](#datasheets-pdf-attachments)
+- [Setup files and version compare](#setup-files-and-version-compare)
+- [Development](#development)
+- [Licence](#licence)
+
+## Features
+- **Stages and lines**: temperature-stage bands (editable names, temperatures, heights), lines with roles (input,
+  output, drive, DC). Infinite canvas, overview map, undo/redo.
+- **Component library**: attenuators, filters, Eccosorb, isolators/circulators, HEMT and TWPA-type amplifiers,
+  couplers, switches (SPnT), terminations, samples/devices with configurable port geometry (n-port, PCB 6-port,
+  2×6, custom), sample coil, DC looms with thermal anchors and 24-pin breakouts, DC coils.
+- **Room-temperature equipment**: VNA (2/4-port, REF in/out), Quantum Machines OPX+ and Octave (all documented ports,
+  hide the unused ones), digitiser, DC current/voltage sources, R&S SGS100A, SRS delay generator, Rb clock, IQ and
+  image-reject mixers, RT amplifier, variable attenuator.
+- **Three levels of detail**: type ("HEMT") → catalogue part (model, datasheet, vendor Touchstone) → physical unit
+  (serial, measured Touchstone, notes). Parameters resolve type default < part nominal < unit override.
+- **Custom component types** with your own ports, parameters and SVG symbol; import/export as a component library.
+- **Tidy layout** with an orthogonal wire router (wires go around elements in separate tracks; line order is kept).
+- **Rotate, flip and scale** elements (drag a corner to scale).
+- **Tags** with colours (e.g. a person or an experiment), via right-click.
+- **Cable colours by material** (Al, SS/SS, NbTi, CuNi, Cu, …) for cables set on wires.
+- **PDF datasheets** by drag and drop onto an element, stored in a datasheets folder (never inside the setup file).
+- **Export** to SVG and vector PDF: detailed lab sheet with legend, notes, parts table and title block, or a
+  monochrome publication figure at an exact journal width.
+- **Version compare**: highlight changes since a baseline or against a saved file. Moving elements is not a hardware
+  change.
+
+| Right-click: tags | Room-temperature instruments and DC looms |
+|---|---|
+| ![Right-click menu with tags](docs/screenshots/context-menu.png) | ![RT instruments, OPX+/Octave, VNA and DC looms above the fridge](docs/screenshots/rt-instruments.png) |
+
+## Quick start
+1. Install **Node.js LTS** once (https://nodejs.org/, version 22.12 or newer).
+2. Get the code: `git clone <this repository>` (or download the ZIP from GitHub and unpack it).
+3. Double-click the starter in the project folder:
+   - Windows: `start-cryoschem.bat`
+   - macOS: `start-cryoschem.command`
+   - Linux: `start-cryoschem.sh`
+
+   The first start runs `npm install` (needs internet) and builds the app; later starts take a few seconds. The browser
+   opens at `http://127.0.0.1:PORT`; close the console window to stop.
+4. Click **Example** in the toolbar to load the Cooldown 18 example, or start from **New**.
+
+Notes:
+- Without the starter: `npm install`, then `npm run serve` (options: `--port 5190`, `--no-open`, `--datasheets <folder>`).
+- On macOS/Linux the starters must be executable (`chmod +x start-cryoschem.*`) if a ZIP lost the permission.
+- On Windows each start also (re)creates a `CryoSchem` shortcut with the logo icon next to the starter (a `.bat` file
+  cannot carry its own icon). Double-click `create-desktop-shortcut.bat` to put one on the desktop.
+- The app serves only on 127.0.0.1 (this computer).
+
+## Using the editor
+- **Add**: drag a component from the palette (left) onto a stage band. Search the palette by name.
+- **Connect**: drag from one port (shown on hover) to another. Drag a wire end onto another port to re-wire it, or onto
+  empty canvas to remove it. Delete/Backspace removes the selection.
+- **Inspect**: click an element or wire; the right panel shows everything about it. For an element: label, part
+  (＋ creates a catalogue part), serial, stage, line, flip, rotation, size, datasheets, parameters, port names,
+  Touchstone files. For a wire: cable type, material and length.
+- **Right-click** an element or wire: inspect, flip, rotate, tags, delete.
+- **Keys**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo/redo, Ctrl+S save, R / Shift+R rotate.
+- **Tidy** arranges the drawing: straight lines, branches next to what they connect to, room for labels and wire
+  bundles. It changes layout only (not a hardware change) and keeps the left-to-right order of the lines.
+- **Tags**: right-click → Tags to assign a tag or create one with its colour. Tagged items are drawn in the tag colour.
+  The Tags section of the setup panel renames, recolours, deletes and highlights a tag (others dimmed).
+- **DC looms…** inserts twisted-pair looms (default 2 × 12 pairs): a connector at RT, a thermal anchor at each stage and
+  a breakout at the base, with one port per pair so a device can be wired to a specific pair.
+- **Devices / samples**: the Geometry select sets the ports (n-port on top, PCB 6-port, 2×6 left/right, or custom
+  counts per side, up to 12 each); "sample coil" adds a coil above the sample.
+- **Room temperature**: RT instruments and RT components go in the RT band; wire them to the top port of a line
+  terminal. OPX+ channel counts and the number of Octave LO inputs are parameters; check them against your instrument
+  (not verified against an official page).
+- **Custom types**: "＋ New type" in the palette, or right-click a built-in → "Customise a copy…". Ports, parameters,
+  signal flow, simulation fallback and the symbol (built-in or your own SVG, sanitised) are editable. Custom types
+  are stored in the setup file, so it stays self-contained.
+
+## Export
+**Export…** renders the setup (not the screen) as SVG or vector PDF. The preview shows exactly what is written.
+
+![Export dialog, detailed preset](docs/screenshots/export-dialog-detailed.png)
+
+**Detailed (lab)** — wall sheet / lab notebook:
+- A4 or A3. Auto picks A4 if the smallest text in the drawing stays at 8 pt or more, otherwise A3.
+- The drawing is scaled to fit, with the smallest text (port names) at most 10 pt; the dialog warns if it would drop
+  below 6 pt. Element labels are about 1.4× larger than port names. Legend and tables are at 8 pt.
+- "Compact layout for export" (on by default) tidies a copy with spacing sized to the labels, so the text can be larger;
+  your diagram is not changed.
+- Labels, values, part names, serials, cable type · length, tag and cable colours, numbered notes, legend with counts,
+  parts table and title block (each can be switched off).
+
+**Publication** — journal figure:
+- Exact width: 86 / 178 mm (APS), 89 / 183 mm (Nature, default 183 mm), or custom. These were the published values at
+  the time of writing; check the journal's current guidelines.
+- Monochrome, 7 pt text and 0.5 pt lines at printed size, symbol size set in mm, values only (part names and
+  instance labels optional), legend of the symbols used.
+
+![Export dialog, publication preset](docs/screenshots/export-dialog-publication.png)
+
+The exported files themselves: [detailed sheet (SVG)](docs/screenshots/export-detailed.svg) ·
+[publication figure (SVG)](docs/screenshots/export-publication.svg).
+
+The SVG is deterministic (same setup and options → same file), so figures can be kept in git. Its layers are groups
+with ids (`stages`, `wires`, `components`, `labels`, `legend`, …) for editing in Inkscape or Illustrator.
+**Font in the PDF**: the standard PDF fonts cannot show Ω, −, ≈ or µ, so the PDF embeds a subset of **Arimo Regular**
+(npm `@expo-google-fonts/arimo`, © The Arimo Project Authors, [SIL Open Font License 1.1](https://openfontlicense.org)),
+which is metric-compatible with Arial/Helvetica.
+
+## Datasheets (PDF attachments)
+Drop a PDF on an element (or use **Attach PDF…** in the inspector). The PDF is **not** stored in the setup file. It is
+saved in the datasheets folder, and the setup keeps only `{file, name, bytes, sha256}` with the path relative to that
+folder:
+```
+datasheets/
+  parts/<part-id>/<file>.pdf    datasheet of a catalogue model (shared by all units of that part)
+  units/<unit-id>/<file>.pdf    document of one physical unit (e.g. a calibration report)
+```
+- **Where the folder is**: `./datasheets` in the project by default. Change it with **Datasheets…** in the toolbar,
+  e.g. a shared lab drive `\\server\lab\datasheets` or `D:\lab\datasheets`. The choice is saved in
+  `cryoschem.config.json` (local, not in git; see `cryoschem.config.example.json`). The environment variable
+  `CRYOSCHEM_DATASHEETS` or `npm run serve -- --datasheets <folder>` overrides it. Existing files are not moved when the
+  folder changes.
+- Because the setup stores relative paths, colleagues can keep the folder in a different place.
+- File names are sanitised; a different file with an existing name gets a suffix (`name (2).pdf`); the same file
+  dropped again is reused. Only real PDFs (`%PDF` header, up to 100 MB) are accepted.
+- Removing an attachment only unlinks it (Undo works); the file stays in the folder.
+- A missing file shows "file not found: parts/…" in the inspector; the setup still loads.
+- The datasheets folder is not part of this repository (`.gitignore`). Share it separately, e.g. on a lab drive.
+- Security: the file API accepts only local connections, only `parts/<id>/<file>.pdf` and `units/<id>/<file>.pdf` paths
+  below the configured folder, and never overwrites or deletes files.
+
+## Setup files and version compare
+- A setup is one JSON file with sorted keys and stable ids, so it diffs cleanly in git. **Save** downloads it,
+  **Open…** loads it; the current state is also autosaved in the browser and restored on reload (shared by all tabs
+  of the same browser: the last write wins).
+- Attached Touchstone (`.sNp`) files are currently embedded in the JSON; PDFs are not (see above).
+- **Set baseline** highlights every change made afterwards; **Compare…** diffs against a saved setup file. Layout-only
+  changes (moves, tidy, rotation, tags) are not counted as hardware changes.
+- `setups/cooldown-18.json` is the example, transcribed from a lab-notebook sketch
+  ([docs/cooldown-18-sketch.jpg](docs/cooldown-18-sketch.jpg)). Items marked `[sketch?]` are uncertain readings.
+
+## Development
+```
+npm install
+npm run dev          # http://localhost:5173 with hot reload (includes the datasheets store)
+npm test             # vitest
+npm run typecheck
+npm run build        # dist/
+npm run build:single # one self-contained HTML file (no datasheet attachments)
+npm run serve        # build if stale, serve dist/ on 127.0.0.1 with the datasheets store
+npm run example      # regenerate setups/cooldown-18.json
+```
+Stack: Vite, React 18, TypeScript, [@xyflow/react](https://reactflow.dev) v13, jsPDF + svg2pdf.js for the PDF.
+
+Project layout:
+
+| Path | Content |
+|---|---|
+| `src/model/` | Setup document (single source of truth), parameter resolution, serialisation, diff, tags, attachments |
+| `src/library/` | Built-in component types, custom-type registry, component library import/export, DC loom templates |
+| `src/layout/` | Node geometry, tidy layout, orthogonal wire router |
+| `src/render/` | SVG/PDF export (pure functions of the setup), paper and journal presets |
+| `src/symbols/` | SVG symbols (shared by canvas and export); sanitiser for user SVG |
+| `src/sim/` | Complex math, Touchstone v1 parser, 2-port cascade (simulation UI planned) |
+| `src/editor/` | React Flow canvas, palette, inspector, dialogs |
+| `server/` | Local datasheets store (Vite plugin and plain Node) |
+| `scripts/` | `serve`, Node version check, console banner |
+| `docs/` | Roadmap, logo, screenshots, example sketch |
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for planned work (S-parameter cascade along a path, more export options).
+
+## Licence
+Not chosen yet. Until a licence is added, all rights are reserved by the author.

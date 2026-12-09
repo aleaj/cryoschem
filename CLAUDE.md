@@ -1,0 +1,77 @@
+# CryoSchem — project context for Claude Code
+
+## What this is
+A drag-and-drop editor for dilution-refrigerator wiring diagrams (RF/microwave lines through
+RT → 50 K → 4 K → Still → CP → MXC). Started from a hand-drawn lab-notebook sketch
+(`docs/cooldown-18-sketch.jpg`, transcribed in `src/examples/cooldown18.ts`).
+
+Origin: no existing open-source tool was found that combines (a) fridge-stage wiring diagrams,
+(b) per-component catalogue data and datasheets and (c) measured S-parameters. The closest were Qucs-S
+(Touchstone blocks, but circuit-style schematic, no stages, no inventory) and draw.io (good drawing and
+custom metadata, no S-parameters). So we build our own.
+
+## User
+Experimental physicist (superconducting circuits / cQED: GKP storage, HEMTs, TWPA-style chains).
+Wants precise, sourced statements; say "not sure" rather than guess. Researcher tone, not marketing.
+
+## Principles (keep these)
+1. **The Setup document is the single source of truth** (`src/model/types.ts`). The canvas, simulation,
+   PDF export and version diff all derive from it. Never store state only in React Flow.
+2. **Three levels of specificity**: `ComponentType` (generic: "HEMT") → `Part` (catalogue model with
+   datasheet + vendor Touchstone) → `Instance` (physical unit: serial, measured Touchstone, position).
+   Parameters resolve as type defaults < part nominal < instance override (`model/resolve.ts`).
+   Cables are attached to connections (`Connection.cable` → `CablePart`).
+3. **Stable ids + deterministic serialisation** (`model/serialize.ts`) so a setup file diffs cleanly in git.
+   Layout-only moves are *not* hardware changes in `model/diff.ts`.
+4. **Simulation-ready topology**: ports are named, two-ports declare `flow: [in, out]`, `flip` marks
+   reversed mounting. Each type has a `sim` fallback model for when no Touchstone data exist.
+5. **Symbols are pure SVG** (`symbols/Symbol.tsx`) so the PDF/SVG exporter can reuse them.
+6. Mark uncertain information explicitly (example uses `[sketch?]` in notes). Never invent part numbers,
+   datasheet URLs or specs.
+
+## Layout
+- `src/model/` types, resolve helpers, serialisation, diff (+ tests)
+- `src/library/componentTypes.ts` built-in generic types, ports, params, sim fallback models (incl. DC wiring)
+- `src/model/attachments.ts` PDF datasheets/manuals on parts or instances (paths only, files in the datasheets folder);
+  `src/model/materials.ts` cable material colours; `src/model/categories.ts` category colours;
+  `src/editor/autosave.ts` autosave in IndexedDB (shared by all tabs: last write wins)
+- `src/library/registry.ts` type lookup `typeOf(id, setup)` (built-in, then `Setup.customTypes`) and custom-type
+  editing. Use it instead of `TYPE_BY_ID` so user-defined types resolve.
+- `src/library/componentLibrary.ts` component library import/export (`cryoschem/components@1`), merge with renames
+- `src/library/templates.ts` insert twisted-pair DC looms
+- `src/layout/` node geometry (sizes vary with ports per side: `nodeSize`/`nodeHeight`; port-name placement
+  `portLabelLayout`, shared by canvas and export), the pure `tidySetup` layout, and `route.ts`: orthogonal wire
+  router `routeWires(setup)` (libavoid-style: visibility grid + A* + channel nudging) used by the canvas, the exporter
+  and `wireRoute`. Routes are derived, never stored; `wireRoute` caches per Setup object, so never mutate a routed setup.
+  `labelBoxes.ts` (label size estimates, used by tidy and router), `layoutMetrics.ts` (crossings/overlaps),
+  `tidyFixtures.ts` (test setups, e.g. 12-port chip fed by two SP6T switches)
+- `src/render/` SVG/PDF export from the Setup only: `exportSvg.tsx` (pure, deterministic), `paper.ts` (presets, paper
+  and journal sizes, all default line widths/fonts), `legend.ts`, `text.ts` (font metrics without DOM), `pdf.ts`
+  (jsPDF + svg2pdf.js, loaded on demand, embeds an Arimo subset for Ω − µ ≈)
+- `src/symbols/` SVG symbols; `customSvg.ts` sanitises user SVG by whitelist — never inject unsanitised markup
+- `src/sim/` complex math, Touchstone v1 parser, 2-port cascade, ideal models (+ tests)
+- `src/editor/` React Flow nodes, wire edge, context menu, palette, component-type editor, inspector, S-parameter plot
+- `server/` Vite plugin + plain-Node middleware: PDF store (`datasheets.ts`), folder config (`config.ts`: env `CRYOSCHEM_DATASHEETS` >
+  `cryoschem.config.json` > `./datasheets`). `scripts/serve.ts` = `npm run serve` (builds if stale, serves dist/ on 127.0.0.1 + the store);
+  `start-cryoschem.{bat,command,sh}` are the double-click starters
+- `datasheets/` (default PDF folder, not in the setup): `parts/<part-id>/*.pdf`, `units/<unit-id>/*.pdf`. `Attachment.file` is the path
+  relative to the configured folder (`model/datasheetPath.ts` sanitising/validation shared by editor and server;
+  `model/attachments.ts`, `editor/Attachments.tsx`, `editor/datasheetApi.ts`, `editor/DatasheetsFolder.tsx`). Never store PDF bytes in the setup
+- `src/examples/cooldown18.ts` example setup; `setups/cooldown-18.json` = serialised form (`npm run example`)
+- `docs/ROADMAP.md` planned work and design notes
+
+## Commands
+`npm install` · `npm run dev` · `npm test` · `npm run typecheck` · `npm run build` · `npm run build:single`
+(single self-contained HTML; no attachments) · `npm run serve` (local server incl. datasheets) · `npm run example` (regenerate setups/cooldown-18.json).
+
+## Stack notes
+Vite 8, React 18, TypeScript 7, @xyflow/react **v13**: change handlers receive a Changeset —
+use `changes.applyTo(nodes)` (there is no `applyNodeChanges` export in v13).
+Connections use `ConnectionMode.Loose`; every port is a `source` handle. `forceColorMode="light"` is set
+(v13 otherwise follows the OS theme). Edits go through `update(fn, coalesceKey?)`: one call = one undo step; only
+edits with the same key within 1 s merge (typing in one field). Don't throw inside `fn` (it runs in a state
+updater): validate first. Positions are saved to 0.1 px because tidy may put a node off the 5 px grid so ports align.
+React Flow ends edges at the outer edge of the port handle; `WireEdge` moves them back onto the node border
+(`PORT_HANDLE_PX`). Port kinds `rf`/`dc-bus`/`dc-pair` decide the wire style (`wireStyle`). The export dialog is
+lazy-loaded (it pulls in `react-dom/server`); jsPDF's optional deps (html2canvas, canvg, dompurify) are aliased to
+`src/render/optionalDepStub.ts` in `vite.config.ts` — don't call `doc.html()` or `addSvgAsImage()`.
