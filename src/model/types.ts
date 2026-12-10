@@ -184,6 +184,11 @@ export interface Instance {
   /** Draw upside-down (signal flows bottom → top), e.g. output-line HEMTs. */
   flip?: boolean;
   /**
+   * Draw mirrored left ↔ right (in the element's own frame, like `flip`, before rotation). Layout only (not a
+   * hardware change in the diff): ports keep their ids, only the side they are drawn on changes.
+   */
+  flipH?: boolean;
+  /**
    * Clockwise rotation of the drawn element, degrees (default 0, omitted when 0). Applied after `flip`:
    * the symbol is first mirrored by flip, then rotated about its box centre. Layout only (not a hardware
    * change in the diff). `position` is the top-left corner of the rotated (and scaled) box; see layout/geometry.ts.

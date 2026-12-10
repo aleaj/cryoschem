@@ -17,7 +17,7 @@ const band = [
 
 /** Palette categories used by the built-in types (in palette order). Custom types may use any category string. */
 export const BUILTIN_CATEGORIES = [
-  'Lines', 'RT instruments', 'RT components', 'Attenuation', 'Filtering', 'Non-reciprocal', 'Amplification', 'Routing', 'Termination & sample', 'DC wiring',
+  'Lines', 'RT instruments', 'RT components', 'Attenuation', 'Filtering', 'Non-reciprocal', 'Amplification', 'Routing', 'Termination & sample', 'DC wiring', 'Thermometry',
 ] as const;
 export type BuiltinCategory = (typeof BUILTIN_CATEGORIES)[number];
 
@@ -563,6 +563,19 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
     sim: { kind: 'none' },
     description: 'Coil with two terminals a, b (top), each wired to a breakout pin, e.g. a flux-bias coil or a small '
       + 'magnet at the sample. (Before pins: one twisted-pair port "pair", see model/migrate.ts.)',
+  },
+  {
+    id: 'thermometer', name: 'Thermometer (temperature calibration)', category: 'Thermometry', symbol: 'thermometer',
+    ports: () => pinPairs('top', [[['a'], ['b']]]),
+    params: [
+      { key: 'sensor', label: 'Sensor type', kind: 'text', default: '' },
+      { key: 'calibration', label: 'Calibration (curve / file / date)', kind: 'text', default: '' },
+      { key: 'range', label: 'Calibrated range', kind: 'text', default: '' },
+      { key: 'readout', label: 'Readout (bridge / channel)', kind: 'text', default: '' },
+    ],
+    sim: { kind: 'none' },
+    description: 'Resistance thermometer used for temperature calibration (e.g. at the sample or a plate). Two DC '
+      + 'terminals a, b (top), each wired to a breakout pin; sensor, calibration and readout are left blank to fill in.',
   },
 ];
 

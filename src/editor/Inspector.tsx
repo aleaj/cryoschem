@@ -221,7 +221,7 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
           // Real (unrotated, unscaled) box size, scaled to fit the header (at most 40 px per 44 units, 80 px wide, 60 px tall).
           const { width: W, height: Hn } = baseSize(inst, setup), k = Math.min(40 / 44, 80 / W, 60 / Hn);
           const ports = portsOf(inst, setup);
-          return <SymbolSvg symbol={type?.symbol ?? ''} svg={type?.svg} portCount={ports.length} ports={ports} flip={inst.flip}
+          return <SymbolSvg symbol={type?.symbol ?? ''} svg={type?.svg} portCount={ports.length} ports={ports} flip={inst.flip} flipH={inst.flipH}
             size={44 * k} width={W * k} height={Hn} />;
         })()}</div>
         <div>
@@ -259,10 +259,10 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
             </select>
           </Field>
         </div>
-        {twoPort && (
-          <label className="check"><input type="checkbox" checked={!!inst.flip} onChange={(e) => patch({ flip: e.target.checked || undefined })} />
-            Mounted flipped (signal flows upward, port 1 at the bottom)</label>
-        )}
+        <label className="check"><input type="checkbox" checked={!!inst.flip} onChange={(e) => patch({ flip: e.target.checked || undefined })} />
+          {twoPort ? 'Mounted flipped (signal flows upward, port 1 at the bottom)' : 'Flipped vertically (top ↔ bottom)'} <kbd>V</kbd></label>
+        <label className="check"><input type="checkbox" checked={!!inst.flipH} onChange={(e) => patch({ flipH: e.target.checked || undefined })} />
+          Flipped horizontally (left ↔ right; layout only) <kbd>H</kbd></label>
         <Placement inst={inst} update={update} />
       </Section>
 
