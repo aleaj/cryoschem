@@ -201,3 +201,14 @@ describe('RT symbols', () => {
     expect(out).toContain('>VNA</text>');
   });
 });
+
+describe('thermometer (temperature calibration)', () => {
+  it('has two DC pin terminals on top and blank parameters', async () => {
+    const { TYPE_BY_ID } = await import('../library/componentTypes');
+    const t = TYPE_BY_ID.thermometer;
+    expect(t.category).toBe('Thermometry');
+    const ports = t.ports({});
+    expect(ports.map((p) => [p.id, p.side, p.kind])).toEqual([['a', 'top', 'dc-pin'], ['b', 'top', 'dc-pin']]);
+    expect(t.params.every((p) => p.default === '' || p.default === undefined)).toBe(true);
+  });
+});

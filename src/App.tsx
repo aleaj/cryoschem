@@ -31,6 +31,8 @@ import { datasheetServer, storeEmbedded } from './editor/datasheetApi';
 import { DatasheetsFolderDialog } from './editor/DatasheetsFolder';
 import { cableColor } from './model/materials';
 import { loadAutosave, saveAutosave } from './editor/autosave';
+import { canCopyImage, copyPngToClipboard, svgToPng } from './render/clipboard';
+import { canSaveToFile, downloadText, openJsonFile, saveAs as saveFileAs, writeToHandle, type SetupFile } from './editor/fileAccess';
 
 // Loaded on first use: it pulls in react-dom/server and the exporter.
 const ExportDialog = lazy(() => import('./editor/ExportDialog').then((m) => ({ default: m.ExportDialog })));
@@ -65,22 +67,6 @@ async function loadInitial(): Promise<Setup> {
 /** Autosave is debounced: serialising a setup with embedded PDFs takes a few ms per MB. */
 const AUTOSAVE_DELAY_MS = 400;
 
-function download(name: string, text: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-
-function pickFile(accept: string): Promise<{ name: string; text: string } | undefined> {
-  return new Promise((resolve) => {
-    const i = document.createElement('input');
-    i.type = 'file'; i.accept = accept;
-    i.onchange = async () => { const f = i.files?.[0]; resolve(f ? { name: f.name, text: await f.text() } : undefined); };
-    i.click();
-  });
-}
 
 // ── pure document edits (Setup → Setup) ──────────────────────────────
 
@@ -115,11 +101,16 @@ function rewire(s: Setup, id: string, c: RFConnection): Setup {
   return { ...s, connections: s.connections.map((x) => (x.id === id ? { ...x, from, to } : x)) };
 }
 
-/** Node data for a rotated / scaled element (nothing for an untransformed one). */
+/** Node data for a rotated / scaled / horizontally mirrored element (nothing for an untransformed one). */
 function transformData(inst: Instance, s: Setup): Partial<ComponentNodeData> {
-  if (!rotationOf(inst) && scaleOf(inst) === 1) return {};
+  if (!rotationOf(inst) && scaleOf(inst) === 1 && !inst.flipH) return {};
   const b = baseSize(inst, s);
   return { baseWidth: b.width, baseHeight: b.height, rotation: rotationOf(inst), scale: scaleOf(inst), handles: placedPorts(inst, s).ports };
+}
+
+/** Set Instance.flip or flipH of the given elements (false is stored as absent). */
+function toggleMirror(s: Setup, ids: Set<string>, key: 'flip' | 'flipH', on: boolean): Setup {
+  return { ...s, components: s.components.map((c) => (ids.has(c.id) ? { ...c, [key]: on || undefined } : c)) };
 }
 
 /** Names of the PDFs attached to an element and its part (for the paperclip badge), or undefined. */
@@ -226,7 +217,7 @@ function Editor({ initial }: { initial: Setup }) {
       selected: !ghost && selection?.kind === 'component' && selection.id === inst.id,
       draggable: !ghost, selectable: !ghost, connectable: !ghost, deletable: !ghost, zIndex: ghost ? 1 : 2,
       data: {
-        symbol: typeOf(inst.type, s)?.symbol ?? '', svg: typeOf(inst.type, s)?.svg, flip: !!inst.flip,
+        symbol: typeOf(inst.type, s)?.symbol ?? '', svg: typeOf(inst.type, s)?.svg, flip: !!inst.flip, flipH: !!inst.flipH,
         width: nodeWidth(inst, s), height: nodeHeight(inst, s), ports: portsOf(inst, s), portLabels: portLabelLayout(inst, s),
         ...transformData(inst, s),
         title: inst.label, summary: summary(inst, s), partName: partName(inst, s), serial: inst.serial,
@@ -496,10 +487,11 @@ function Editor({ initial }: { initial: Setup }) {
       x: e.clientX, y: e.clientY, title: inst.label ? `${inst.label} (${inst.id})` : `${type?.name ?? inst.type} (${inst.id})`,
       items: [
         { label: 'Inspect', action: () => setSelection({ kind: 'component', id: inst.id }) },
-        ...(type?.flow ? [{
-          label: inst.flip ? 'Unflip (signal flows downward)' : 'Flip (signal flows upward)',
-          action: () => update((s) => ({ ...s, components: s.components.map((c) => (c.id === inst.id ? { ...c, flip: !c.flip || undefined } : c)) })),
-        }] : []),
+        {
+          label: type?.flow ? (inst.flip ? `Unflip (signal flows downward)${many}` : `Flip (signal flows upward)${many}`) : `Flip vertically${many}`,
+          action: () => update((s) => toggleMirror(s, ids, 'flip', !inst.flip)),
+        },
+        { label: `Flip horizontally${many}`, action: () => update((s) => toggleMirror(s, ids, 'flipH', !inst.flipH)) },
         {
           label: `Tags${many}`, action: () => {},
           submenu: (close: () => void) => <TagSubmenu setup={setup} targets={{ components: ids }} update={update} close={close} />,
@@ -512,10 +504,59 @@ function Editor({ initial }: { initial: Setup }) {
     });
   }, [setup, update, deleteComponent, selectedIds]);
 
+  // ── setup file: the file the setup was opened from / saved to (Save writes back to it when the browser allows) ──
+  const [file, setFile] = useState<SetupFile | undefined>();
+  /** Serialised setup as last written to / read from `file` (for the unsaved-changes mark). */
+  const [fileText, setFileText] = useState<string | undefined>();
+  const dirty = useMemo(() => !!file && fileText !== serializeSetup(setup), [file, fileText, setup]);
+  const saveAsFile = useCallback(async () => {
+    const text = serializeSetup(setup);
+    try {
+      const f = await saveFileAs(file?.name ?? `${setup.id}.json`, text);
+      if (f) { setFile(f); setFileText(text); }
+    } catch (err) { alert(`Save as failed: ${(err as Error).message}`); }
+  }, [setup, file]);
+  const saveFile = useCallback(async () => {
+    const text = serializeSetup(setup);
+    if (file?.handle) {
+      try { await writeToHandle(file.handle, text); setFileText(text); }
+      catch (err) { alert(`Could not write ${file.name}: ${(err as Error).message}. Use Save as….`); }
+    } else if (canSaveToFile()) await saveAsFile();
+    else { const name = file?.name ?? `${setup.id}.json`; downloadText(name, text); setFile({ name }); setFileText(text); }
+  }, [setup, file, saveAsFile]);
+  const fileOps = useRef({ saveFile, saveAsFile });
+  fileOps.current = { saveFile, saveAsFile };
+  const forgetFile = () => { setFile(undefined); setFileText(undefined); };
+
+  // ── copy the diagram as a PNG (publication figure, rendered from the Setup like the export) ──
+  const [copyState, setCopyState] = useState<'idle' | 'busy' | 'done'>('idle');
+  const copyImage = useCallback(async () => {
+    setCopyState('busy');
+    const png = import('./render/exportSvg').then(({ renderSetupSvg }) => {
+      const r = renderSetupSvg(setup, { preset: 'publication' });
+      return svgToPng(r.svg, r.widthMm, r.heightMm);
+    });
+    try {
+      await copyPngToClipboard(png);
+      setCopyState('done');
+      setTimeout(() => setCopyState('idle'), 1800);
+    } catch (err) { setCopyState('idle'); alert(`Copy image failed: ${(err as Error).message}`); }
+  }, [setup]);
+
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable) return;
+      // H / V: mirror the selected elements left↔right / top↔bottom (one undo step; all take the first one's new state).
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.toLowerCase() === 'h' || e.key.toLowerCase() === 'v')) {
+        const ids = selectedIds();
+        if (ids.size) {
+          e.preventDefault();
+          const key = e.key.toLowerCase() === 'h' ? 'flipH' : 'flip';
+          update((s) => toggleMirror(s, ids, key, !s.components.find((c) => ids.has(c.id))?.[key]));
+        }
+        return;
+      }
       // R / Shift+R: rotate the selected elements 90° clockwise / counter-clockwise (one undo step).
       if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'r') {
         const ids = selectedIds();
@@ -524,19 +565,20 @@ function Editor({ initial }: { initial: Setup }) {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); download(`${setup.id}.json`, serializeSetup(setup)); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void (e.shiftKey ? fileOps.current.saveAsFile() : fileOps.current.saveFile()); }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [undo, redo, setup, update, selectedIds]);
 
   const openSetup = async (asBaseline: boolean) => {
-    const f = await pickFile('.json');
+    let f: Awaited<ReturnType<typeof openJsonFile>>;
+    try { f = await openJsonFile(); } catch (err) { alert((err as Error).message); return; }
     if (!f) return;
     try {
       const s = parseSetup(f.text);
       if (asBaseline) setBaseline({ name: f.name, setup: s });
-      else { replace(s); setSelection(null); fitSoon(); }
+      else { replace(s); setSelection(null); fitSoon(); setFile({ name: f.name, handle: f.handle }); setFileText(serializeSetup(s)); }
     } catch (err) { alert((err as Error).message); }
   };
 
@@ -547,7 +589,7 @@ function Editor({ initial }: { initial: Setup }) {
   };
 
   const nWires = setup.connections.length;
-  const loadExample = () => { replace(cooldown18); setSelection(null); fitSoon(); };
+  const loadExample = () => { replace(cooldown18); setSelection(null); fitSoon(); forgetFile(); };
   return (
     <div className="app">
       <header className="toolbar">
@@ -556,9 +598,12 @@ function Editor({ initial }: { initial: Setup }) {
           CryoSchem <span className="ver">prototype</span>
         </div>
         <nav className="tgroup" aria-label="File">
-          <button className="tbtn" onClick={() => { replace(blankSetup()); setSelection(null); setBaseline(null); fitSoon(); }} title="New empty setup (Undo restores the current one)"><Icon name="new" />New</button>
+          <button className="tbtn" onClick={() => { replace(blankSetup()); setSelection(null); setBaseline(null); fitSoon(); forgetFile(); }} title="New empty setup (Undo restores the current one)"><Icon name="new" />New</button>
           <button className="tbtn" onClick={() => openSetup(false)} title="Open a setup file (.json)"><Icon name="open" />Open…</button>
-          <button className="tbtn" onClick={() => download(`${setup.id}.json`, serializeSetup(setup))} title="Save the setup as JSON (Ctrl+S)"><Icon name="save" />Save</button>
+          <button className="tbtn" onClick={() => void saveFile()}
+            title={file?.handle ? `Save to ${file.name} (Ctrl+S)` : canSaveToFile() ? 'Save the setup as a JSON file (Ctrl+S); asks for name and folder the first time' : 'Download the setup as JSON (Ctrl+S)'}>
+            <Icon name="save" />Save</button>
+          <button className="tbtn" onClick={() => void saveAsFile()} title="Save under a new name or in another folder (Ctrl+Shift+S)"><Icon name="save" />Save as…</button>
           <button className="tbtn" onClick={loadExample} title="Load the Cooldown 18 example"><Icon name="example" />Example</button>
           <button className="tbtn" onClick={() => setFolderOpen(true)} title="Where attached PDFs (datasheets) are stored on this PC; can be changed"><Icon name="open" />Datasheets…</button>
         </nav>
@@ -580,6 +625,9 @@ function Editor({ initial }: { initial: Setup }) {
         </nav>
         <div className="tgroup right">
           <button className="tbtn" disabled title="Planned: cascade S-parameters along a selected path"><Icon name="simulate" />Simulate</button>
+          <button className="tbtn" onClick={() => void copyImage()} disabled={!canCopyImage() || copyState === 'busy'}
+            title={canCopyImage() ? 'Copy the wiring diagram to the clipboard as a PNG (publication figure, 200 dpi). Export… → Copy image uses the options chosen there.' : 'This browser cannot put images on the clipboard'}>
+            <Icon name={copyState === 'done' ? 'check' : 'copy'} />{copyState === 'done' ? 'Copied' : copyState === 'busy' ? 'Copying…' : 'Copy image'}</button>
           <button className="tbtn primary" onClick={() => setExportOpen(true)} title="SVG / PDF: lab sheet (A4/A3) or journal figure"><Icon name="export" />Export…</button>
         </div>
       </header>
@@ -650,6 +698,8 @@ function Editor({ initial }: { initial: Setup }) {
         {(setup.customTypes?.length ?? 0) > 0 && <span>{setup.customTypes!.length} custom type{setup.customTypes!.length === 1 ? '' : 's'}</span>}
         {diff && <span className="diffnote">comparing with {baseline?.name}</span>}
         <span className="grow" />
+        {file && <span className={dirty ? 'warn' : undefined} title={file.handle ? 'Save (Ctrl+S) writes to this file' : 'Downloaded under this name; Save downloads again'}>
+          {file.name}{dirty ? ' · unsaved changes' : ' · saved'}</span>}
         <span>zoom {zoomPct} %</span>
         <span className={saved && !saved.ok ? 'warn' : undefined}
           title={`The current setup is kept in this browser's storage (${saved?.where === 'localstorage' ? 'localStorage: IndexedDB unavailable' : 'IndexedDB'}) and restored on reload. Use Save to keep a file.${saved ? ` Size ${formatBytes(saved.bytes)}.` : ''}`}>

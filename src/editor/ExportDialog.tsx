@@ -10,6 +10,7 @@ import {
   DETAILED_DEFAULTS, JOURNAL_WIDTHS, PUB_FONT_RANGE, PUB_SYMBOL_RANGE, PUBLICATION_DEFAULTS,
   type DetailedOptions, type ExportPreset, type PublicationOptions,
 } from '../render/paper';
+import { canCopyImage, CLIPBOARD_DPI, copyPngToClipboard, svgToPng } from '../render/clipboard';
 import './exportDialog.css';
 
 /** px per mm at 100 % zoom (CSS px are 1/96 in). */
@@ -67,8 +68,15 @@ export function ExportDialog({ setup, onClose }: { setup: Setup; onClose: () => 
     try {
       const { svgToPdf } = await import('../render/pdf');
       saveBlob(exportFileName(setup, preset, 'pdf'), await svgToPdf(res.svg, res.widthMm, res.heightMm, setup.name));
-    } catch (e) { setPdfError((e as Error).message || String(e)); }
+    } catch (e) { setPdfError(`PDF: ${(e as Error).message || String(e)}`); }
     finally { setBusy(null); }
+  };
+
+  const copyImage = async () => {
+    if (!res) return;
+    setBusy('Copying image…'); setPdfError(null);
+    try { await copyPngToClipboard(svgToPng(res.svg, res.widthMm, res.heightMm)); setBusy('Copied to clipboard'); setTimeout(() => setBusy(null), 1800); }
+    catch (e) { setPdfError((e as Error).message || String(e)); setBusy(null); }
   };
 
   const P = <K extends keyof PublicationOptions>(k: K, v: PublicationOptions[K]) => setPub((o) => ({ ...o, [k]: v }));
@@ -176,7 +184,7 @@ export function ExportDialog({ setup, onClose }: { setup: Setup; onClose: () => 
               )}
               {'error' in result && <div className="xd-warn">Export failed: {result.error}</div>}
               {res?.warnings.map((w) => <div key={w} className="xd-warn">{w}</div>)}
-              {pdfError && <div className="xd-warn">PDF: {pdfError}</div>}
+              {pdfError && <div className="xd-warn">{pdfError}</div>}
             </div>
           </div>
           <div className="xd-preview">
@@ -197,6 +205,7 @@ export function ExportDialog({ setup, onClose }: { setup: Setup; onClose: () => 
         <div className="xd-foot">
           <span className="xd-files">{exportFileName(setup, preset, 'svg')} · {exportFileName(setup, preset, 'pdf')}</span>
           {busy && <span className="xd-busy">{busy}</span>}
+          {canCopyImage() && <button onClick={() => void copyImage()} disabled={!res || !!busy} title={`PNG at ${CLIPBOARD_DPI} dpi (at most 6000 px on the long side), white background`}>Copy image</button>}
           <button onClick={downloadSvg} disabled={!res}>Download SVG</button>
           <button className="primary" onClick={downloadPdf} disabled={!res || !!busy}>Download PDF</button>
           <button onClick={onClose}>Close</button>

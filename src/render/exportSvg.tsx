@@ -368,7 +368,7 @@ function Glyph({ type, inst, setup, width, height, portCount, strokeScale }: {
 }) {
   const ports = portsOf(inst, setup);
   return (
-    <SymbolGlyph symbol={type?.symbol ?? ''} svg={type?.svg} flip={!!inst.flip} width={width} height={height}
+    <SymbolGlyph symbol={type?.symbol ?? ''} svg={type?.svg} flip={!!inst.flip} flipH={!!inst.flipH} width={width} height={height}
       portCount={portCount ?? ports.length} ports={ports} strokeScale={r6(strokeScale)} />
   );
 }

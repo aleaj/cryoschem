@@ -15,6 +15,8 @@ export const PORT_HANDLE_PX = 7;
 export interface ComponentNodeData extends Record<string, unknown> {
   symbol: string;
   flip: boolean;
+  /** Mirrored left ↔ right (then `handles` gives the drawn port sides). */
+  flipH?: boolean;
   width: number;
   /** Box height (layout/geometry.ts nodeHeight); 44 when absent. */
   height?: number;
@@ -79,7 +81,7 @@ function symbolIn(data: ComponentNodeData, H: number) {
   const bw = data.baseWidth ?? data.width, bh = data.baseHeight ?? H;
   const rot = data.rotation ?? 0, sc = data.scale ?? 1;
   const sym = (
-    <SymbolSvg symbol={data.symbol} flip={data.flip} size={44} width={bw} height={bh} svg={data.svg}
+    <SymbolSvg symbol={data.symbol} flip={data.flip} flipH={data.flipH} size={44} width={bw} height={bh} svg={data.svg}
       portCount={data.ports.length} ports={data.ports} strokeScale={sc !== 1 ? 1 / sc : undefined} />
   );
   if (!rot && sc === 1) return sym;
@@ -148,7 +150,7 @@ export const ComponentNode = memo(function ComponentNode({ id, data, selected }:
   // React Flow measures handle positions only when the node's size changes. Rotating a square box (or by 180°)
   // or flipping moves the handles without resizing it: ask for a re-measure whenever the handle layout changes.
   const updateNodeInternals = useUpdateNodeInternals();
-  const handleKey = (data.handles ?? data.ports).map((p) => `${p.id}:${p.side}:${p.offset ?? 0.5}`).join() + (data.flip ? ':f' : '');
+  const handleKey = (data.handles ?? data.ports).map((p) => `${p.id}:${p.side}:${p.offset ?? 0.5}`).join() + (data.flip ? ':f' : '') + (data.flipH ? ':h' : '');
   useEffect(() => { updateNodeInternals(id); }, [id, handleKey, updateNodeInternals]);
   const cls =['cnode', selected ? 'sel' : '', data.diff ? `diff-${data.diff}` : '', data.ghost ? 'ghost' : '', data.dim && !selected ? 'dim' : '', data.color ? 'coloured' : '', data.dropTarget ? 'droptarget' : ''].filter(Boolean).join(' ');
   const H = data.height ?? 44;

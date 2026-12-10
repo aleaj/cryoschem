@@ -212,3 +212,20 @@ describe('rotation and scale: router and tidy', () => {
     expect(wiresThroughNodes(t, 0)).toEqual([]);
   });
 });
+
+describe('horizontal flip (flipH)', () => {
+  it('mirrors left ↔ right and the offsets along top / bottom; layout only', () => {
+    const c = at('c', 'circulator', { flipH: true }), s = mini([c]);
+    expect(pos(c, '1', s)).toEqual([44, 22, 'right']);
+    expect(pos(c, '2', s)).toEqual([22, 44, 'bottom']);
+    // A switch: com on top, throws along the bottom in reverse order.
+    const sw = at('sw', 'switch'), swH = { ...sw, flipH: true }, s2 = mini([sw]), s3 = mini([swH]);
+    const xs = (inst: Instance, st: Setup) => portsOf(inst, st).filter((p) => p.side === 'bottom').map((p) => Math.round(portPosition(inst, p.id, st)!.x * 1e6) / 1e6);
+    const w = nodeBox(sw, s2).width;
+    expect(xs(swH, s3)).toEqual(xs(sw, s2).map((x) => Math.round((w - x) * 1e6) / 1e6));
+    // Combined with rotation: flipH first, then rotate (port 1 left → right → bottom at 90°).
+    const r = at('r', 'circulator', { flipH: true, rotation: 90 });
+    expect(pos(r, '1', mini([r]))[2]).toBe('bottom');
+    expect(diffSetups(mini([c]), mini([{ ...c, flipH: undefined }])).components.c).toBeUndefined();
+  });
+});

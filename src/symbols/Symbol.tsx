@@ -186,18 +186,24 @@ const even = (n: number, len: number) => Array.from({ length: n }, (_, i) => f((
 const pairXs = (W: number, side: 'top' | 'bottom', pc: number | undefined, ports: GlyphPort[] | undefined) =>
   ports ? along(ports, side, W) : pc && pc > 1 && W > H ? even(pc - 1, W) : [];
 
-/** Drawing function: box width W, total port count pc, box height Hn, port list (type sides, before flip), flip. */
-type Draw = (W: number, pc: number | undefined, Hn: number, ports: GlyphPort[] | undefined, flip: boolean) => ReactElement;
+/** Drawing function: box width W, total port count pc, box height Hn, port list (type sides, before flip), flip, flipH. */
+type Draw = (W: number, pc: number | undefined, Hn: number, ports: GlyphPort[] | undefined, flip: boolean, flipH: boolean) => ReactElement;
+
+/** Transform that mirrors a W × Hn box top↔bottom (flip) and/or left↔right (flipH) in place; '' for none. */
+const mirrorTransform = (W: number, Hn: number, flip: boolean, flipH: boolean) =>
+  flip || flipH ? `translate(${flipH ? f(W) : 0} ${flip ? f(Hn) : 0}) scale(${flipH ? -1 : 1} ${flip ? -1 : 1})` : '';
 
 /**
- * A short text mark centred at (x, y). When the element is drawn flipped (the whole glyph is mirrored top↔bottom),
- * the text is mirrored back about the box centre so it still reads normally (its position is then mirrored too).
+ * A short text mark centred at (x, y). When the element is drawn mirrored (the whole glyph is mirrored top↔bottom
+ * and/or left↔right), the text is mirrored back about the box centre so it still reads normally (its position is
+ * then mirrored too).
  */
-const mark = (text: string, x: number, y: number, Hn: number, flip: boolean, size = 9) => {
+const mark = (text: string, x: number, y: number, W: number, Hn: number, flip: boolean, flipH: boolean, size = 9) => {
   const t = (
     <text x={f(x)} y={f(y + 0.35 * size)} fontSize={size} fontWeight={600} textAnchor="middle" fill="currentColor" stroke="none">{text}</text>
   );
-  return flip ? <g transform={`translate(0 ${f(Hn)}) scale(1 -1)`}>{t}</g> : t;
+  const tf = mirrorTransform(W, Hn, flip, flipH);
+  return tf ? <g transform={tf}>{t}</g> : t;
 };
 
 /** Ports of an instrument when the caller gives none (palette icon): up to 4 evenly spaced on the bottom. */
@@ -233,9 +239,9 @@ function panel(W: number, Hn: number, ps: GlyphPort[], pin = false) {
 }
 
 /** Instrument with a text mark on its panel (VNA, OPX+, Octave, digitiser). */
-const instrument = (text: string): Draw => (W, pc, Hn, ports, flip) => {
+const instrument = (text: string): Draw => (W, pc, Hn, ports, flip, flipH) => {
   const p = panel(W, Hn, ports ?? fallbackPorts(pc));
-  return <>{p.g}{mark(text, p.cx, p.cy, Hn, flip, Math.min(9, (p.x1 - p.x0) / (0.62 * text.length + 0.6)))}</>;
+  return <>{p.g}{mark(text, p.cx, p.cy, W, Hn, flip, flipH, Math.min(9, (p.x1 - p.x0) / (0.62 * text.length + 0.6)))}</>;
 };
 
 /**
@@ -641,6 +647,20 @@ const SYMBOLS: Record<string, Draw> = {
       <path d={`M26 0 V8 H${f(COIL.end.x)} V${f(COIL.end.y)}`} {...D} />
     </>
   ),
+  // Thermometer (temperature calibration): a liquid-in-glass thermometer as the mark, next to the sensor (a
+  // meander resistor in its package); dashed leads from the terminals a, b (x 18 and 26, see pinPairs).
+  thermometer: () => (
+    <>
+      <path d="M6.5 33 V10 a3 3 0 0 1 6 0 V33" {...D} />
+      <circle cx={9.5} cy={37} r={4.6} {...DOT} />
+      <rect x={8.3} y={20} width={2.4} height={14} {...DOT} />
+      {[13, 17, 21, 25].map((y) => <line key={y} x1={12.5} y1={y} x2={14.8} y2={y} {...D} strokeWidth={0.8} />)}
+      <rect x={19} y={17} width={20} height={23} rx={3} {...BODY} />
+      <path d="M23.5 20 H34.5 V23.5 H23.5 V27 H34.5 V30.5 H23.5 V34 H34.5 V37 H36.5 V17" {...D} />
+      <path d="M18 0 V12 H23.5 V20" {...D} strokeDasharray="2 1.6" />
+      <path d="M26 0 V8 H36.5 V17" {...D} strokeDasharray="2 1.6" />
+    </>
+  ),
 };
 
 /** Built-in symbol ids (for a symbol picker). */
@@ -686,6 +706,8 @@ function CustomGlyph({ svg }: { svg: string }) {
 export interface SymbolGlyphProps {
   symbol: string;
   flip?: boolean;
+  /** Mirror left ↔ right (Instance.flipH). */
+  flipH?: boolean;
   /** Box width in symbol units (default 44). */
   width?: number;
   /** Box height in symbol units (default 44); layout/geometry.ts nodeHeight. */
@@ -700,28 +722,29 @@ export interface SymbolGlyphProps {
 }
 
 /** A symbol as SVG <g> content in a W × Hn box (no <svg> wrapper). */
-export function SymbolGlyph({ symbol, flip, width = H, height = H, svg, portCount, ports, strokeScale = 1 }: SymbolGlyphProps) {
+export function SymbolGlyph({ symbol, flip, flipH, width = H, height = H, svg, portCount, ports, strokeScale = 1 }: SymbolGlyphProps) {
   const W = width, Hn = height;
   const draw = SYMBOLS[symbol];
   const native = !svg && !!draw;
-  let g: ReactNode = svg ? <CustomGlyph svg={svg} /> : draw ? draw(W, portCount, TALL.has(symbol) ? Hn : H, ports, !!flip) : unknownGlyph;
+  let g: ReactNode = svg ? <CustomGlyph svg={svg} /> : draw ? draw(W, portCount, TALL.has(symbol) ? Hn : H, ports, !!flip, !!flipH) : unknownGlyph;
   if (!svg && strokeScale !== 1) g = scaleStrokes(g, strokeScale);
   const dx = native && WIDE.has(symbol) ? 0 : (W - H) / 2;
   const dy = native && TALL.has(symbol) ? 0 : (Hn - H) / 2;
   if (dx || dy) g = <g transform={`translate(${f(dx)} ${f(dy)})`}>{g}</g>;
-  return <>{flip ? <g transform={`translate(0 ${f(Hn)}) scale(1 -1)`}>{g}</g> : g}</>;
+  const tf = mirrorTransform(W, Hn, !!flip, !!flipH);
+  return <>{tf ? <g transform={tf}>{g}</g> : g}</>;
 }
 
 /**
  * A symbol in its own <svg>. `size` = pixel height of a 44-unit box (sets the scale), `width` = pixel width
  * (default `size`), `height` = box height in symbol units (default 44; the <svg> is then size·height/44 px tall).
  */
-export function SymbolSvg({ symbol, flip, size = SYMBOL_SIZE, width, height = H, svg, portCount, ports, strokeScale }: Omit<SymbolGlyphProps, 'width'> & { size?: number; width?: number }) {
+export function SymbolSvg({ symbol, flip, flipH, size = SYMBOL_SIZE, width, height = H, svg, portCount, ports, strokeScale }: Omit<SymbolGlyphProps, 'width'> & { size?: number; width?: number }) {
   const w = width ?? size;
   const W = (H * w) / size;
   return (
     <svg width={w} height={f((size * height) / H)} viewBox={`0 0 ${f(W)} ${f(height)}`} style={{ overflow: 'visible', display: 'block' }}>
-      <SymbolGlyph symbol={symbol} flip={flip} width={W} height={height} svg={svg} portCount={portCount} ports={ports} strokeScale={strokeScale} />
+      <SymbolGlyph symbol={symbol} flip={flip} flipH={flipH} width={W} height={height} svg={svg} portCount={portCount} ports={ports} strokeScale={strokeScale} />
     </svg>
   );
 }

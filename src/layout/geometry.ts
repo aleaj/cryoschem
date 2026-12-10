@@ -112,13 +112,18 @@ export function placedPorts(inst: Instance, setup: Setup): { ports: PortDef[]; w
   const { width: w, height: h } = nodeSize(ports, symbolOf(inst, setup));
   const rot = rotationOf(inst), s = scaleOf(inst);
   const { width, height } = placedSize(w, h, rot, s);
-  if (!rot && s === 1 && !inst.flip) return { ports, width, height };
+  if (!rot && s === 1 && !inst.flip && !inst.flipH) return { ports, width, height };
   const out = ports.map((p): PortDef => {
-    // Flip swaps top/bottom and keeps the offset (the convention of the symbols). Each clockwise quarter turn
+    // Flip swaps top/bottom and keeps the offset (the convention of the symbols); flipH swaps left/right and
+    // mirrors the offset along top/bottom (o → 1 − o). Each clockwise quarter turn
     // maps top(o) → right(o), right(o) → bottom(1 − o), bottom(o) → left(o), left(o) → top(1 − o) (same as
     // toPlaced; computed on the fraction so an unrotated port keeps its exact offset). Scale keeps fractions.
     let side = inst.flip ? FLIPPED[p.side] : p.side;
     let offset = p.offset;
+    if (inst.flipH) {
+      if (side === 'left' || side === 'right') side = side === 'left' ? 'right' : 'left';
+      else offset = 1 - (offset ?? 0.5);
+    }
     for (let k = 0; k < rot / 90; k++) {
       if (side === 'right' || side === 'left') offset = 1 - (offset ?? 0.5);
       side = CW[side];

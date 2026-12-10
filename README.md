@@ -28,7 +28,8 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
   output, drive, DC). Infinite canvas, overview map, undo/redo.
 - **Component library**: attenuators, filters, Eccosorb, isolators/circulators, HEMT and TWPA-type amplifiers,
   couplers, switches (SPnT), terminations, samples/devices with configurable port geometry (n-port, PCB 6-port,
-  2×6, custom), sample coil, DC looms with thermal anchors and 24-pin breakouts, DC coils.
+  2×6, custom), sample coil, DC looms with thermal anchors and 24-pin breakouts, DC coils, thermometers for
+  temperature calibration (sensor, calibration and readout as fields to fill in).
 - **Room-temperature equipment**: VNA (2/4-port, REF in/out), Quantum Machines OPX+ and Octave (all documented ports,
   hide the unused ones), digitiser, DC current/voltage sources, R&S SGS100A, SRS delay generator, Rb clock, IQ and
   image-reject mixers, RT amplifier, variable attenuator.
@@ -36,12 +37,12 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
   (serial, measured Touchstone, notes). Parameters resolve type default < part nominal < unit override.
 - **Custom component types** with your own ports, parameters and SVG symbol; import/export as a component library.
 - **Tidy layout** with an orthogonal wire router (wires go around elements in separate tracks; line order is kept).
-- **Rotate, flip and scale** elements (drag a corner to scale).
+- **Rotate, flip (vertically or horizontally) and scale** elements (drag a corner to scale).
 - **Tags** with colours (e.g. a person or an experiment), via right-click.
 - **Cable colours by material** (Al, SS/SS, NbTi, CuNi, Cu, …) for cables set on wires.
 - **PDF datasheets** by drag and drop onto an element, stored in a datasheets folder (never inside the setup file).
 - **Export** to SVG and vector PDF: detailed lab sheet with legend, notes, parts table and title block, or a
-  monochrome publication figure at an exact journal width.
+  monochrome publication figure at an exact journal width. **Copy image** puts a PNG of the diagram on the clipboard.
 - **Version compare**: highlight changes since a baseline or against a saved file. Moving elements is not a hardware
   change.
 
@@ -76,7 +77,11 @@ Notes:
   (＋ creates a catalogue part), serial, stage, line, flip, rotation, size, datasheets, parameters, port names,
   Touchstone files. For a wire: cable type, material and length.
 - **Right-click** an element or wire: inspect, flip, rotate, tags, delete.
-- **Keys**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo/redo, Ctrl+S save, R / Shift+R rotate.
+- **Keys**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo/redo, Ctrl+S save, R / Shift+R rotate, H / V flip horizontally /
+  vertically.
+- **Flip**: right-click → Flip horizontally / vertically, or the checkboxes in the inspector. Both mirror the element in
+  its own frame (before rotation). For two-ports, vertical flip means "mounted flipped" (signal flows upward) and counts
+  as a hardware change; horizontal flip is layout only.
 - **Tidy** arranges the drawing: straight lines, branches next to what they connect to, room for labels and wire
   bundles. It changes layout only (not a hardware change) and keeps the left-to-right order of the lines.
 - **Tags**: right-click → Tags to assign a tag or create one with its colour. Tagged items are drawn in the tag colour.
@@ -114,6 +119,13 @@ Notes:
 
 ![Export dialog, publication preset](docs/screenshots/export-dialog-publication.png)
 
+**Copy image** (toolbar) puts the diagram on the clipboard as a PNG, for pasting into slides, notes or chat. It
+copies the publication figure with default options, at 200 dpi on a white background. **Copy image** in the Export
+dialog copies the preset and options chosen there; an A3 sheet becomes about 3300 × 2340 px, and the long side is
+capped at 6000 px. Like the files, the image is rendered from the setup, not taken from the screen. This needs a
+browser that can write images to the clipboard (current Edge, Chrome, Firefox and Safari can; tested in Edge). The
+browser may ask for permission the first time.
+
 The exported files themselves: [detailed sheet (SVG)](docs/screenshots/export-detailed.svg) ·
 [publication figure (SVG)](docs/screenshots/export-publication.svg).
 
@@ -147,8 +159,11 @@ datasheets/
   below the configured folder, and never overwrites or deletes files.
 
 ## Setup files and version compare
-- A setup is one JSON file with sorted keys and stable ids, so it diffs cleanly in git. **Save** downloads it,
-  **Open…** loads it; the current state is also autosaved in the browser and restored on reload (shared by all tabs
+- A setup is one JSON file with sorted keys and stable ids, so it diffs cleanly in git. **Save as…** (Ctrl+Shift+S)
+  asks for a name and folder; afterwards **Save** (Ctrl+S) writes back to that file, and so it does for a file loaded
+  with **Open…**. The status bar shows the file name and whether there are unsaved changes. This needs Edge or Chrome;
+  in Firefox/Safari Save as asks for a file name and the browser downloads the file. The current state is also
+  autosaved in the browser and restored on reload (shared by all tabs
   of the same browser: the last write wins).
 - Attached Touchstone (`.sNp`) files are currently embedded in the JSON; PDFs are not (see above).
 - **Set baseline** highlights every change made afterwards; **Compare…** diffs against a saved setup file. Layout-only

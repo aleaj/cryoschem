@@ -32,6 +32,7 @@ const P: Record<string, string> = {
   rename: 'M2 12.5h12 M4 10l5.5-5.5 2 2-5.5 5.5h-2z',
   info: 'M8 1.75a6.25 6.25 0 110 12.5 6.25 6.25 0 010-12.5 M8 7.25v4 M8 4.75h.01',
   check: 'M3 8.5l3 3 7-7',
+  copy: 'M5.5 5.5h8v8.5h-8z M10.5 5.5v-3.5h-8.5v8.5h3.5',
 };
 
 export type IconName = keyof typeof P;
