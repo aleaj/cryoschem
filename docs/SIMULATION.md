@@ -154,8 +154,10 @@ n_i in photons (quanta per second per hertz), referred to its own input:
 - **Passive element or wire half** at physical temperature T: n_i = (1/G_i − 1) · n_BE(T, f), which is the line-temperature
   formula n_out = G n_in + (1 − G) n_BE(T) written as n_out = G (n_in + n_i).
 
-The plot shows n_sys with the quantum limit 1/2, from 1 GHz, or from 4 GHz when the values above 1 GHz still span more than a
-factor 10 (n_sys ∝ 1/f for a constant noise temperature); the table and the CSV cover the whole range.
+The plot shows n_sys with the quantum limit 1/2 over its own frequency window ("plot from / to"), by default the band
+(Band low / high) of the first HEMT on the path, else of another amplifier, else the whole sweep. Outside the amplifier
+band the generic gain tapers off (and n_sys ∝ 1/f at low f for a constant T_N), which made a full-range plot unreadable.
+The table and the CSV cover the whole sweep.
 
 Referred to the input of the chain (H. T. Friis, "Noise figures of radio receivers", Proc. IRE 32, 419 (1944)):
 
