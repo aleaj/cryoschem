@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PortRef, Setup } from '../model/types';
 import { contributions, linePath, lineTemperature, type LinePath } from '../sim/lineTemp';
 import { noiseCascade, noiseContributions } from '../sim/noise';
+import { effectiveParams } from '../model/resolve';
 import { buildNetwork, KEYS, linGrid, parseFrequency, sweep, type SimNetwork, type SimResult } from '../sim/solve';
 import { canCopyImage, copyPngToClipboard, svgToPng } from '../render/clipboard';
 import { downloadText } from './fileAccess';
@@ -40,7 +41,9 @@ function Plot({ x, series, unit, floor, title }: { x: number[]; series: Series[]
   const [copy, setCopy] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
   const ref = useRef<SVGSVGElement>(null);
   const clipId = useRef(`simclip${Math.random().toString(36).slice(2, 8)}`).current;
-  useEffect(() => { setZoom(null); }, [x]);
+  // New frequency grid (not just a new array): show it whole.
+  const gridKey = `${x.length}:${x[0]}:${x[x.length - 1]}`;
+  useEffect(() => { setZoom(null); }, [gridKey]);
   const xs = x.map((f) => f / 1e9);
   const clip = (v: number) => (floor !== undefined ? Math.max(floor, v) : v);
   if (!xs.length) return <div className="sim-empty">Nothing to plot.</div>;
@@ -153,6 +156,9 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
   const [ripple, setRipple] = useState(false);
   const [on, setOn] = useState<Set<string>>(() => new Set(['21', '12', '11', '22']));
   const [tFreq, setTFreq] = useState('6 GHz');
+  /** Frequency window of the noise plot ('' = default: the HEMT band). */
+  const [nFrom, setNFrom] = useState('');
+  const [nTo, setNTo] = useState('');
   const [srcT, setSrcT] = useState('');
 
   const f0 = parseFrequency(fFrom), f1 = parseFrequency(fTo), np = Math.round(Number(points));
@@ -192,6 +198,16 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
   const contrib = useMemo(() => ('error' in built || !built.path || !tF ? undefined : contributions(built.path, tF, srcTK ?? built.path.sourceTK)), [built, tF, srcTK]);
 
   const noise = useMemo(() => ('error' in built || !built.path || !freq.length ? undefined : noiseCascade(setup, built.path, freq, srcTK ?? built.path.sourceTK)), [built, freq, srcTK, setup]);
+  /** Band of the first HEMT on the path (else of another amplifier), GHz, as the default window of the noise plot. */
+  const ampBand = useMemo(() => {
+    if ('error' in built || !built.path) return undefined;
+    const amps = built.path.hops.filter((h) => h.active).map((h) => setup.components.find((c) => c.id === h.id)).filter((c) => !!c);
+    for (const c of [...amps.filter((c) => c!.type === 'hemt'), ...amps.filter((c) => c!.type !== 'hemt')]) {
+      const p = effectiveParams(c!, setup), lo = Number(p.fMinGHz), hi = Number(p.fMaxGHz);
+      if (p.fMinGHz !== undefined && p.fMaxGHz !== undefined && hi > lo) return { lo, hi, name: c!.label || c!.id };
+    }
+    return undefined;
+  }, [built, setup]);
   const noiseAt = useMemo(() => ('error' in built || !built.path || !tF ? undefined : noiseContributions(setup, built.path, tF)), [built, tF, setup]);
   const csv = () => {
     if (!result) return;
@@ -266,20 +282,25 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
                   n_i = (1/G − 1) n_BE(T); amplifiers from their noise parameters. T_sys = h f n_sys / k_B. Pick the start at the sample, the end at RT.</span>
               </div>
               {(() => {
-                // n_sys ∝ 1/f for a constant noise temperature: start the plot at 1 GHz, or at 4 GHz when the values
-                // above 1 GHz still span more than a factor 10 (the CSV and the table keep the full range).
-                const from = (g: number) => noise.freqHz.map((f, i) => (f >= g * 1e9 ? i : -1)).filter((i) => i >= 0);
-                const span = (ix: number[]) => { const v = ix.map((i) => noise.nSys[i]).filter((n) => Number.isFinite(n) && n > 0); return v.length ? Math.max(...v) / Math.min(...v) : 1; };
-                let ix = from(1);
-                if (ix.length > 1 && span(ix) > 10 && from(4).length > 1) ix = from(4);
-                if (ix.length < 2) ix = noise.freqHz.map((_, i) => i);
-                const fStart = noise.freqHz[ix[0]];
+                // Plot window: own from/to, default the HEMT band (outside it the generic gain tapers off and n_sys
+                // grows; n_sys ∝ 1/f at low f). The table and the CSV keep the whole sweep.
+                const defLo = ampBand ? ampBand.lo * 1e9 : noise.freqHz[0], defHi = ampBand ? ampBand.hi * 1e9 : noise.freqHz[noise.freqHz.length - 1];
+                const lo = nFrom.trim() ? parseFrequency(nFrom) : defLo, hi = nTo.trim() ? parseFrequency(nTo) : defHi;
+                const bad = lo === undefined || hi === undefined || !(hi > lo);
+                let ix = bad ? [] : noise.freqHz.map((f, i) => (f >= lo! && f <= hi! ? i : -1)).filter((i) => i >= 0);
+                const tooFew = !bad && ix.length < 2;
+                if (bad || tooFew) ix = noise.freqHz.map((_, i) => i);
                 return <>
+                  <div className="sim-toggles">
+                    <label>plot from <input value={nFrom} placeholder={fmtF(defLo)} onChange={(e) => setNFrom(e.target.value)} size={8} /></label>
+                    <label>to <input value={nTo} placeholder={fmtF(defHi)} onChange={(e) => setNTo(e.target.value)} size={8} /></label>
+                    <span className="muted">{bad ? 'Range not understood: whole sweep shown.' : tooFew ? 'Fewer than 2 sweep points in this range: whole sweep shown.'
+                      : nFrom.trim() || nTo.trim() ? '' : ampBand ? `Default: band of ${ampBand.name}.` : 'No amplifier band set on the path (Band low / high): whole sweep.'}</span>
+                  </div>
                   <Plot x={ix.map((i) => noise.freqHz[i])} unit="n_sys (photons)" title={`Added noise ${portName(start)} → ${portName(end)}`} series={[
                     { key: 'n', name: 'n_sys', color: '#7c3aed', y: ix.map((i) => noise.nSys[i]) },
                     { key: 'q', name: 'quantum limit 1/2', color: '#94a3b8', y: ix.map(() => 0.5) },
                   ]} />
-                  {fStart > noise.freqHz[0] && <div className="muted">Plotted from {fmtF(fStart)} (n_sys grows as 1/f below); the table and the CSV cover the whole range.</div>}
                 </>;
               })()}
             </div>
