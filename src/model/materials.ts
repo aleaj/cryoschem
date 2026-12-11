@@ -15,7 +15,7 @@ import type { Connection, MaterialDef, Setup } from './types';
 
 /** Offered in the material field (datalist). "A/B" = inner/outer conductor. */
 export const MATERIAL_SUGGESTIONS: readonly string[] = [
-  'NbTi/NbTi', 'NbTi', 'Al', 'SS/SS', 'CuNi', 'CuNi/CuNi', 'Ag-plated CuNi', 'BeCu', 'Cu', 'phosphor bronze', 'manganin',
+  'NbTi/NbTi', 'NbTi', 'Al', 'Al/Al', 'SS/SS', 'CuNi', 'CuNi/CuNi', 'Ag-plated CuNi', 'BeCu', 'Cu', 'phosphor bronze', 'manganin',
 ];
 
 /**
@@ -26,6 +26,7 @@ export const DEFAULT_MATERIAL_COLORS: readonly MaterialDef[] = [
   { name: 'NbTi/NbTi', color: '#6a3d9a' },
   { name: 'NbTi', color: '#6a3d9a' },
   { name: 'Al', color: '#1f78b4' },
+  { name: 'Al/Al', color: '#1f78b4' },
   { name: 'SS/SS', color: '#4d4d4d' },
   { name: 'CuNi', color: '#1b9e77' },
   { name: 'CuNi/CuNi', color: '#1b9e77' },

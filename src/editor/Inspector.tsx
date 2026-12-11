@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { categoryColor } from '../model/categories';
 import { Icon } from './icons';
 import { allTypes, typeOf } from '../library/registry';
@@ -16,6 +16,15 @@ import { CategoryColorPicker } from './CategoryColorPicker';
 import { TagChip, TagsPanel } from './Tags';
 import { tagsOf } from '../model/tags';
 import { elementAttachments, fileUsed } from '../model/attachments';
+import { CABLE_PRESETS, presetById } from '../library/cables';
+import { CABLE_MODELS, cableLossDbPerM, cableModelOf } from '../sim/cables';
+
+/** One-line loss summary of a cable part for the inspector (6 GHz, 300 K and 4 K). */
+function cableLossHint(c: CablePart): string {
+  const rt = cableLossDbPerM(c, 6, 300), cold = cableLossDbPerM(c, 6, 4);
+  if (!rt) return 'No loss data: the simulation counts only the connectors (0.1 dB per wire). See docs/SIMULATION.md.';
+  return `At 6 GHz: ${rt.dB.toFixed(1)} dB/m at 300 K, ${cold!.dB.toFixed(1)} dB/m at 4 K. Source: ${rt.how}.`;
+}
 import { defaultMaterialColor, MATERIAL_SUGGESTIONS, materialColor, materialOverride, setMaterialColor } from '../model/materials';
 
 export type Selection = { kind: 'component' | 'connection'; id: string } | null;
@@ -284,10 +293,10 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
             <div className="params">
               {type.params.map((pd) => (
                 <Field key={pd.key} label={`Nominal ${pd.label.toLowerCase()}`} unit={pd.unit}>
-                  <input value={String(part.params?.[pd.key] ?? '')} placeholder={pd.default !== undefined ? String(pd.default) : ''}
-                    onChange={(e) => {
+                  <ParamInput value={part.params?.[pd.key]} numeric={pd.kind === 'number'} placeholder={pd.default !== undefined ? String(pd.default) : ''}
+                    onChange={(raw) => {
                       const params = { ...(part.params ?? {}) };
-                      if (e.target.value === '') delete params[pd.key]; else params[pd.key] = pd.kind === 'number' ? Number(e.target.value) : e.target.value;
+                      if (raw === '') delete params[pd.key]; else params[pd.key] = pd.kind === 'number' ? Number(raw) : raw;
                       patchPart({ params });
                     }} />
                 </Field>
@@ -324,9 +333,9 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
                     <option value="false">no</option>
                   </select>
                 ) : (
-                  <input value={inst.params?.[pd.key] !== undefined ? String(inst.params[pd.key]) : ''}
+                  <ParamInput value={inst.params?.[pd.key]} numeric={pd.kind === 'number'}
                     placeholder={eff[pd.key] !== undefined ? `${eff[pd.key]}${part ? ' (from part)' : ''}` : ''}
-                    onChange={(e) => setParam(pd.key, e.target.value, pd.kind)} />
+                    onChange={(raw) => setParam(pd.key, raw, pd.kind)} />
                 )}
               </Field>
             ))}
@@ -554,6 +563,33 @@ function DeviceGeometry({ inst, eff, setParams }: {
   );
 }
 
+/**
+ * Text field for a parameter. Numeric: the typed text is kept while editing ("12.", "-", "1e"), and only a text that
+ * parses as a finite number (or "") is stored; String(Number("12.")) would drop the dot on every key press.
+ */
+function ParamInput({ value, numeric, placeholder, onChange }: {
+  value: ParamValue | undefined; numeric: boolean; placeholder?: string; onChange: (raw: string) => void;
+}) {
+  const stored = value === undefined ? '' : String(value);
+  const [draft, setDraft] = useState<string | null>(null);
+  // The value changed from elsewhere (undo, live reload): drop a draft that no longer matches it.
+  useEffect(() => {
+    if (draft !== null && !(draft.trim() === '' ? value === undefined : Number(draft) === value)) setDraft(null);
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!numeric) return <input value={stored} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+  const text = draft ?? stored;
+  const bad = text.trim() !== '' && !Number.isFinite(Number(text));
+  return <input value={text} placeholder={placeholder} inputMode="decimal" className={bad ? 'invalid' : undefined}
+    title={bad ? 'Not a number: not saved' : undefined}
+    onChange={(e) => {
+      const t = e.target.value;
+      setDraft(t);
+      if (t.trim() === '') onChange('');
+      else if (Number.isFinite(Number(t))) onChange(t.trim());
+    }}
+    onBlur={() => setDraft(null)} />;
+}
+
 // ───────────────────────── connection / cable ─────────────────────────
 
 function ConnectionInspector({ setup, conn, update, select, diff }: Props & { conn: Connection }) {
@@ -593,9 +629,20 @@ function ConnectionInspector({ setup, conn, update, select, diff }: Props & { co
       <Section title="Cable">
         <Field label="Cable type">
           <div className="row">
-            <select value={cable.part ?? ''} onChange={(e) => patch({ part: e.target.value || undefined })}>
+            <select value={cable.part ?? ''} onChange={(e) => {
+              const id = e.target.value || undefined;
+              const preset = id && !setup.cables.some((c) => c.id === id) ? presetById(id) : undefined;
+              if (!preset) { patch({ part: id }); return; }
+              // A built-in preset: copy it into the setup and use it (one undo step).
+              update((s) => ({
+                ...s, cables: s.cables.some((c) => c.id === preset.id) ? s.cables : [...s.cables, { ...preset }],
+                connections: s.connections.map((c) => (c.id === conn.id ? { ...c, cable: { ...(c.cable ?? {}), part: preset.id } } : c)),
+              }));
+            }}>
               <option value="">— unspecified —</option>
-              {setup.cables.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {setup.cables.length > 0 && <optgroup label="In this setup">{setup.cables.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
+              {CABLE_PRESETS.some((p) => !setup.cables.some((c) => c.id === p.id)) && <optgroup label="Built-in (added to the setup when chosen)">
+                {CABLE_PRESETS.filter((p) => !setup.cables.some((c) => c.id === p.id)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
             </select>
             <button title="New cable type" onClick={() => {
               const id = newId('cable', setup.cables.map((c) => c.id));
@@ -652,7 +699,14 @@ function ConnectionInspector({ setup, conn, update, select, diff }: Props & { co
                 {materialOverride(setup, cablePart.material) && defaultMaterialColor(cablePart.material) ? ' “No colour” returns to the default.' : ''}</span>
             </div>
           )}
+          <Field label="Loss model (simulation)" hint={cableLossHint(cablePart)}>
+            <select value={cablePart.catalog ?? ''} onChange={(e) => patchCable({ catalog: e.target.value || undefined })}>
+              <option value="">{cableModelOf({ ...cablePart, catalog: undefined }) ? `from the name (${cableModelOf({ ...cablePart, catalog: undefined })!.id})` : '— none (own value or connectors only) —'}</option>
+              {CABLE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
+            </select>
+          </Field>
           <Field label="Datasheet URL"><input value={cablePart.datasheetUrl ?? ''} onChange={(e) => patchCable({ datasheetUrl: e.target.value || undefined })} /></Field>
+          {cablePart.notes && <div className="hint">{cablePart.notes}</div>}
         </Section>
       )}
       <button className="danger" onClick={del}>Delete connection</button>

@@ -65,3 +65,22 @@ Live reload needs the File System Access API (Edge, Chrome). In Firefox/Safari, 
   the other elements, and rewire: replace the wire A→B by A→new (port 1) and new (port 2)→B.
 - Layout fields (`position`, `rotation`, `scale`, `flipH`, stage heights, tags) are not hardware changes in the
   app's version compare; types, parts, params, serials and wires are.
+
+## S-parameters from datasheet PDFs
+
+When asked to import S-parameters for a part from its attached PDFs (`datasheets/parts/<part-id>/*.pdf`):
+
+1. Look for S-parameter data in the PDF: numeric tables first, then plots.
+2. Write a Touchstone v1 file (`.s2p`, `# GHz S DB R 50`, or `.s1p` / `.s3p` as appropriate) and put its text in the setup's
+   `files` under a new key (e.g. `"parts/<part-id>/vendor.s2p"`); set the part's `touchstone` to that key. Port order: the
+   part type's port order (two-ports: the type's `flow`, in → out). The simulation then uses it instead of the generic model
+   (measured unit data, `Instance.measured`, still wins).
+3. Header comments (`!` lines) must say where every number comes from: PDF file name, page, table or figure.
+4. **Tables**: copy the values as printed. **Plots**: digitise the curves and mark the file **approximate**:
+   `! digitised from <file>.pdf, p. N, Fig. M; estimated uncertainty ±x dB, ±y % in frequency`. Add `[digitised]` to the
+   part's `notes`. Digitise only what is plotted (usually |S21|, |S11| in dB): use phase 0 and leave out nothing silently;
+   if a parameter is not given (e.g. S12 of an isolator), say so in the header and put the generic model's value
+   (docs/SIMULATION.md), marked `! assumed: generic`.
+5. Never invent data points between or beyond what the PDF shows; the file's frequency range is the PDF's range
+   (outside it the simulation holds the end values).
+6. Run `npm run check -- <file>`.

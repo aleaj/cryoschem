@@ -1,0 +1,45 @@
+/* Simulation (experimental): mode banner and the results panel docked at the bottom of the canvas. */
+/* Toolbar button, mode banner and handle highlight: src/styles.css (this file loads with the lazy panel). */
+.sim-panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 15; max-height: 62%; display: flex; flex-direction: column;
+  background: #fff; border-top: 1px solid #cbd5e1; box-shadow: 0 -4px 14px rgba(15, 23, 42, .08); font-size: 12px; }
+.sim-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid #e2e8f0; }
+.sim-head label { display: inline-flex; align-items: center; gap: 4px; color: #475569; }
+.sim-head input:not([type='checkbox']) { width: auto; padding: 2px 5px; min-height: 0; font-size: 12px; }
+.sim-head button { padding: 2px 8px; min-height: 0; }
+.sim-head .grow { flex: 1; }
+.sim-head .exp { font-weight: 400; font-size: 10.5px; color: #b45309; background: #fff7ed; border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+.sim-ends { display: inline-flex; align-items: center; gap: 4px; font-family: ui-monospace, monospace; }
+.sim-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.sim-dot.start { background: #16a34a; } .sim-dot.end { background: #dc2626; }
+.sim-tabs { display: inline-flex; }
+.sim-tabs button { border-radius: 0; margin-left: -1px; }
+.sim-tabs button:first-child { border-radius: 4px 0 0 4px; } .sim-tabs button:last-child { border-radius: 0 4px 4px 0; }
+.sim-tabs button.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); position: relative; }
+.sim-body { overflow: auto; padding: 6px 10px 10px; }
+.sim-error { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 4px; padding: 5px 8px; margin-bottom: 6px; }
+.sim-warn { color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; padding: 4px 8px; margin-bottom: 6px; }
+.sim-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; }
+.sim-toggles label { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; }
+.sim-toggles input:not([type='checkbox']) { width: auto; padding: 1px 4px; min-height: 0; }
+.sim-panel .muted { color: #64748b; font-weight: 400; }
+.sim-plot svg { width: 100%; max-height: 270px; display: block; }
+.sim-plot text { font-size: 10px; fill: #475569; }
+.sim-plot .grid { stroke: #e2e8f0; stroke-width: 1; }
+.sim-plot .cursor { stroke: #94a3b8; stroke-dasharray: 3 3; }
+.sim-plot .axis { font-weight: 600; }
+.sim-readout { display: flex; flex-wrap: wrap; gap: 4px 14px; min-height: 18px; font-family: ui-monospace, monospace; font-size: 11.5px; }
+.sim-temp { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; }
+.sim-contrib label { display: inline-flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+.sim-contrib input { width: auto; padding: 1px 4px; min-height: 0; }
+.sim-panel table { border-collapse: collapse; width: 100%; margin: 4px 0 8px; }
+.sim-panel th, .sim-panel td { text-align: left; padding: 2px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+.sim-panel th { color: #64748b; font-weight: 600; }
+.sim-models h4 { margin: 8px 0 2px; font-size: 12px; }
+.sim-models tr.generic td:nth-child(3) { color: #92400e; }
+.sim-models tr.none td:nth-child(3) { color: #94a3b8; }
+.sim-models tr.measured td:nth-child(3), .sim-models tr.vendor td:nth-child(3) { color: #15803d; }
+.sim-models ul { margin: 2px 0 6px; padding-left: 18px; }
+.sim-empty { color: #64748b; padding: 20px; }
+.sim-plot { position: relative; }
+.sim-plot-tools { position: absolute; top: 0; right: 0; display: flex; gap: 4px; transform: translateY(-100%); padding-bottom: 2px; }
+.sim-plot-tools button { padding: 1px 8px; min-height: 0; font-size: 11.5px; }

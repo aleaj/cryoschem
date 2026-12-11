@@ -169,6 +169,10 @@ full S-parameter simulation:
 - Output: a table per line and a level diagram per stage. Elements without the needed numbers are listed, not guessed.
 
 ## P4 — S-parameter chain simulation
+First version done (December 2026, experimental): N-port solver between two picked ports, generic models, cable
+catalogue, ripple band, line temperature; see docs/SIMULATION.md. Still open from the list below: Touchstone 2.0,
+the scikit-rf cross-check, output-line noise (Friis), a per-element temperature override, editing `Stage.temperatureK`
+and the cable `catalog` in the inspector, marking out-of-band regions in the plot.
 - Path extraction: the user selects two ports, or a whole line, and the app finds the path through the graph.
   Two-ports follow `flow` and `flip`. A circulator or coupler on the path contributes the relevant 2×2 sub-matrix
   (e.g. 1→2 of a circulator), with the other ports terminated in Z0. A switch uses the selected throw,

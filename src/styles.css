@@ -359,3 +359,9 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .dsf-dialog h3 { margin: 0 0 8px; font-size: 15px; }
 .dsf-dialog label { display: block; margin-top: 8px; }
 .dsf-actions { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; }
+.canvas.sim-mode .react-flow__handle { box-shadow: 0 0 0 3px rgba(220, 38, 38, .25); }
+.sim-banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20; background: #fff7ed;
+  border: 1px solid #fdba74; border-radius: 6px; padding: 6px 10px; font-size: 12.5px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.sim-banner button { margin-left: 8px; }
+.exp-mark { font-size: 9px; margin-left: 2px; color: #b45309; }
+input.invalid { border-color: var(--err-line); background: var(--err-bg); }

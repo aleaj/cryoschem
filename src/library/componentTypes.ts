@@ -374,6 +374,8 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
       modelParam, ...band,
       { key: 'gainDb', label: 'Gain', unit: 'dB', kind: 'number' },
       { key: 'noiseFigureDb', label: 'Noise figure', unit: 'dB', kind: 'number' },
+      { key: 'noiseK', label: 'Noise temperature', unit: 'K', kind: 'number' },
+      { key: 'addedNoiseQuanta', label: 'Added noise (photons, input-referred; overrides T)', unit: 'photons', kind: 'number' },
     ],
     sim: { kind: 'amplifier', gainParam: 'gainDb' },
     description: 'Room-temperature amplifier. Mount it flipped on an output line (signal bottom → top).',
@@ -437,6 +439,7 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
       ...band,
       { key: 'gainDb', label: 'Gain', unit: 'dB', kind: 'number', default: 40 },
       { key: 'noiseK', label: 'Noise temperature', unit: 'K', kind: 'number' },
+      { key: 'addedNoiseQuanta', label: 'Added noise (photons, input-referred; overrides T)', unit: 'photons', kind: 'number' },
     ],
     sim: { kind: 'amplifier', gainParam: 'gainDb' },
   },
@@ -448,7 +451,7 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
       { id: 'pump', side: 'left' },
     ],
     flow: ['1', '2'],
-    params: [...band, { key: 'gainDb', label: 'Gain', unit: 'dB', kind: 'number', default: 20 }],
+    params: [...band, { key: 'gainDb', label: 'Gain', unit: 'dB', kind: 'number', default: 20 }, { key: 'noiseK', label: 'Noise temperature', unit: 'K', kind: 'number' }, { key: 'addedNoiseQuanta', label: 'Added noise (photons, input-referred; overrides T)', unit: 'photons', kind: 'number' }],
     sim: { kind: 'amplifier', gainParam: 'gainDb' },
   },
   {
@@ -460,7 +463,11 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
         ...Array.from({ length: n }, (_, i) => ({ id: String(i + 1), side: 'bottom' as const, offset: (i + 1) / (n + 1) })),
       ];
     },
-    params: [{ key: 'throws', label: 'Throws (n)', kind: 'number', default: 6 }],
+    params: [
+      { key: 'throws', label: 'Throws (n)', kind: 'number', default: 6 },
+      // Which throw is connected to com, for the simulation (sim/generic.ts). Blank = none (all throws open).
+      { key: 'selected', label: 'Selected throw (simulation)', kind: 'number', default: 1 },
+    ],
     sim: { kind: 'none' },
   },
   {
@@ -502,6 +509,7 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
       { key: 'portsLeft', label: 'Ports on left', kind: 'number', default: 0 },
       { key: 'portsRight', label: 'Ports on right', kind: 'number', default: 0 },
       { key: 'coil', label: 'Coil on the sample', kind: 'boolean', default: false },
+      { key: 'simThrough', label: 'Through connections (simulation), e.g. L1-R1, 2-3', kind: 'text', default: '' },
     ],
     sim: { kind: 'none' },
     description: 'Sample, chip or PCB. Ports: top 1…n, bottom B1…, left L1…, right R1… (left/right numbered top to bottom). '
