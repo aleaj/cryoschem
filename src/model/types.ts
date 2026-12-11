@@ -145,6 +145,8 @@ export interface CablePart {
   material?: string;
   diameterMm?: number;
   lossDbPerMAt?: { freqGHz: number; dB: number; temperature?: string };
+  /** Built-in loss model (sim/cables.ts CABLE_MODELS id, e.g. "SC-086/50-SS-SS"). Omitted: found in `name` if present. */
+  catalog?: string;
   datasheetUrl?: string;
   notes?: string;
 }
@@ -153,6 +155,8 @@ export interface Stage {
   id: string;                  // "RT", "50K", "4K", "Still", "CP", "MXC"
   label: string;
   temperature: string;         // free text: "300 K", "~10 mK"
+  /** Numeric temperature for the simulation, K. Omitted: read from `temperature` (sim/temperature.ts). */
+  temperatureK?: number;
   height: number;              // layout height of the band in canvas units
 }
 

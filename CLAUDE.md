@@ -49,7 +49,10 @@ Wants precise, sourced statements; say "not sure" rather than guess. Researcher 
   and journal sizes, all default line widths/fonts), `legend.ts`, `text.ts` (font metrics without DOM), `pdf.ts`
   (jsPDF + svg2pdf.js, loaded on demand, embeds an Arimo subset for Ω − µ ≈)
 - `src/symbols/` SVG symbols; `customSvg.ts` sanitises user SVG by whitelist — never inject unsanitised markup
-- `src/sim/` complex math, Touchstone v1 parser, 2-port cascade, ideal models (+ tests)
+- `src/sim/` complex math, Touchstone v1 parser, 2-port cascade, ideal models; experimental simulation: `generic.ts`
+  (generic S-parameter models per type), `cables.ts` (COAX catalogue loss), `solve.ts` (N-port solver between two ports,
+  ripple band), `lineTemp.ts` (line temperature), `noise.ts` (Friis added noise), `temperature.ts`; UI `editor/SimPanel.tsx`. Assumptions: `docs/SIMULATION.md`
+  — keep it in step with the code
 - `src/editor/` React Flow nodes, wire edge, context menu, palette, component-type editor, inspector, S-parameter plot
 - `server/` Vite plugin + plain-Node middleware: PDF store (`datasheets.ts`), folder config (`config.ts`: env `CRYOSCHEM_DATASHEETS` >
   `cryoschem.config.json` > `./datasheets`). `scripts/serve.ts` = `npm run serve` (builds if stale, serves dist/ on 127.0.0.1 + the store);

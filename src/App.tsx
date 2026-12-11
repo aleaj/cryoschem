@@ -24,11 +24,16 @@ import { TagSubmenu } from './editor/Tags';
 import { diffSetups } from './model/diff';
 import { newId, orphanedConnections, partName, portsOf, stageAt, summary, wireStyle } from './model/resolve';
 import { parseSetup, serializeSetup } from './model/serialize';
-import { SETUP_SCHEMA, type Connection, type Instance, type Setup } from './model/types';
+import { SETUP_SCHEMA, type Connection, type Instance, type PortRef, type Setup } from './model/types';
 import { applyMigration, elementAttachments, embeddedAttachments, formatBytes } from './model/attachments';
 import { attachFilesTo } from './editor/Attachments';
 import { datasheetServer, storeEmbedded } from './editor/datasheetApi';
 import { DatasheetsFolderDialog } from './editor/DatasheetsFolder';
+/** Highlight the picked simulation ports (green = start, red = end). Ids come from the setup; quoted for CSS. */
+const simHandleCss = (s: { start?: PortRef; end?: PortRef }) => [[s.start, '#16a34a'], [s.end, '#dc2626']]
+  .filter((x): x is [PortRef, string] => !!x[0])
+  .map(([r, c]) => `.react-flow__handle[data-nodeid=${JSON.stringify(r.component)}][data-handleid=${JSON.stringify(r.port)}]{background:${c}!important;box-shadow:0 0 0 4px ${c}55!important;}`).join('\n');
+const SimPanel = lazy(() => import('./editor/SimPanel').then((m) => ({ default: m.SimPanel })));
 import { cableColor } from './model/materials';
 import { loadAutosave, saveAutosave } from './editor/autosave';
 import { validateSetup } from './model/validate';
@@ -172,6 +177,9 @@ function Editor({ initial }: { initial: Setup }) {
   }, [setup]);
 
   const [selection, setSelection] = useState<Selection>(null);
+  /** Simulation mode (experimental): dragging from a port to another picks the start and end instead of adding a wire. */
+  const [sim, setSim] = useState<{ start?: PortRef; end?: PortRef } | null>(null);
+  const simOn = sim !== null;
   /** Tag id being highlighted (elements and wires without it are dimmed). View state: not saved, not an undo step. */
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   useEffect(() => { if (tagFilter && !setup.tags?.some((t) => t.id === tagFilter)) setTagFilter(null); }, [setup.tags, tagFilter]);
@@ -371,6 +379,7 @@ function Editor({ initial }: { initial: Setup }) {
   const onConnect = useCallback((c: RFConnection) => {
     if (!c.source || !c.target || !c.sourceHandle || !c.targetHandle) return;
     if (c.source === c.target && c.sourceHandle === c.targetHandle) return;
+    if (simOn) { setSim({ start: { component: c.source, port: c.sourceHandle }, end: { component: c.target, port: c.targetHandle } }); return; }
     update((s) => {
       const dup = s.connections.some((w) =>
         (w.from.component === c.source && w.from.port === c.sourceHandle && w.to.component === c.target && w.to.port === c.targetHandle) ||
@@ -379,7 +388,7 @@ function Editor({ initial }: { initial: Setup }) {
       const id = newId('w', s.connections.map((w) => w.id));
       return { ...s, connections: [...s.connections, { id, from: { component: c.source!, port: c.sourceHandle! }, to: { component: c.target!, port: c.targetHandle! } }] };
     });
-  }, [update]);
+  }, [update, simOn]);
 
   // Reconnect: drop an end on a port → re-wire (same id and cable); drop on empty canvas → delete. One undo step.
   const reconnected = useRef(false);
@@ -706,6 +715,7 @@ function Editor({ initial }: { initial: Setup }) {
         if (ids.size) { e.preventDefault(); update((s) => transformComponents(s, ids, { delta: e.shiftKey ? -90 : 90 })); }
         return;
       }
+      if (e.key === 'Escape' && simOn) { setSim(null); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'd') {
@@ -716,7 +726,7 @@ function Editor({ initial }: { initial: Setup }) {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [undo, redo, setup, update, selectedIds]);
+  }, [undo, redo, setup, update, selectedIds, simOn]);
 
   const openSetup = async (asBaseline: boolean) => {
     let f: Awaited<ReturnType<typeof openJsonFile>>;
@@ -736,6 +746,22 @@ function Editor({ initial }: { initial: Setup }) {
   };
 
   const nWires = setup.connections.length;
+  /** Simulation mode: a click on a port picks the start, the next one the end; a third click starts again. */
+  const onSimClick = useCallback((e: ReactMouseEvent) => {
+    if (!simOn) return;
+    const h = (e.target as HTMLElement).closest<HTMLElement>('.react-flow__handle');
+    const component = h?.dataset.nodeid, port = h?.dataset.handleid;
+    if (!component || !port) return;
+    e.stopPropagation(); e.preventDefault();
+    const r = { component, port };
+    setSim((s) => (!s?.start || s.end ? { start: r } : s.start.component === component && s.start.port === port ? s : { start: s.start, end: r }));
+  }, [simOn]);
+  const simPortName = useCallback((r: PortRef) => {
+    const c = setup.components.find((x) => x.id === r.component);
+    const ports = c ? portsOf(c, setup) : [];
+    const port = ports.length > 1 ? `.${ports.find((p) => p.id === r.port)?.label ?? r.port}` : '';
+    return `${c?.label || r.component}${port}`;
+  }, [setup]);
   const loadExample = () => { replace(cooldown18); setSelection(null); fitSoon(); forgetFile(); };
   return (
     <div className="app">
@@ -771,7 +797,8 @@ function Editor({ initial }: { initial: Setup }) {
             <button onClick={() => setBaseline(null)} title="Clear compare" aria-label="Clear compare"><Icon name="clear" size={12} /></button></span>}
         </nav>
         <div className="tgroup right">
-          <button className="tbtn" disabled title="Planned: cascade S-parameters along a selected path"><Icon name="simulate" />Simulate</button>
+          <button className={`tbtn${simOn ? ' on' : ''}`} onClick={() => setSim(simOn ? null : {})} aria-pressed={simOn}
+            title="Simulation (experimental): S-parameters and line temperature between two ports. Click the start port, then the end port (or drag from one to the other). Esc leaves."><Icon name="simulate" />Simulate<sup className="exp-mark">β</sup></button>
           <button className="tbtn" onClick={() => void copyImage()} disabled={!canCopyImage() || copyState === 'busy'}
             title={canCopyImage() ? 'Copy the wiring diagram to the clipboard as a PNG (publication figure, 200 dpi). Export… → Copy image uses the options chosen there.' : 'This browser cannot put images on the clipboard'}>
             <Icon name={copyState === 'done' ? 'check' : 'copy'} />{copyState === 'done' ? 'Copied' : copyState === 'busy' ? 'Copying…' : 'Copy image'}</button>
@@ -780,7 +807,7 @@ function Editor({ initial }: { initial: Setup }) {
       </header>
       <div className="main">
         <Palette setup={setup} update={update} />
-        <div className="canvas" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
+        <div className={`canvas${simOn ? ' sim-mode' : ''}`} onClickCapture={onSimClick} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
           onMouseMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY, inside: true }; }}
           onMouseLeave={() => { pointer.current = { ...pointer.current, inside: false }; }}>
           <WireActions.Provider value={wireActions}>
@@ -789,7 +816,7 @@ function Editor({ initial }: { initial: Setup }) {
               nodes={rfNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
               onNodesChange={onNodesChange} onNodeDragStop={onNodeDragStop}
               onConnect={onConnect} onDelete={onDelete}
-              edgesReconnectable reconnectRadius={reconnectRadius}
+              edgesReconnectable={!simOn} reconnectRadius={reconnectRadius}
               onReconnectStart={onReconnectStart} onReconnect={onReconnect} onReconnectEnd={onReconnectEnd}
               onNodeClick={(_, n) => n.type === 'component' && !n.id.startsWith('ghost:') && setSelection({ kind: 'component', id: n.id })}
               onEdgeClick={(_, e) => !e.id.startsWith('ghost:') && setSelection({ kind: 'connection', id: e.id })}
@@ -833,6 +860,15 @@ function Editor({ initial }: { initial: Setup }) {
               </div>
             </div>
           )}
+          {sim && <style>{simHandleCss(sim)}</style>}
+          {sim && !(sim.start && sim.end) && <div className="sim-banner" role="status">
+            {sim.start ? <>Simulation: start = <b>{simPortName(sim.start)}</b>. Now click the <b>end</b> port.</>
+              : <>Simulation: click the <b>start</b> port, then the <b>end</b> port (e.g. a line input at RT, then the chip). No wire is added.</>}
+            <button onClick={() => setSim(null)}>Leave (Esc)</button></div>}
+          {sim?.start && sim.end && <Suspense fallback={null}>
+            <SimPanel setup={setup} start={sim.start} end={sim.end} onClose={() => setSim(null)}
+              onSwap={() => setSim({ start: sim.end, end: sim.start })} portName={simPortName} />
+          </Suspense>}
           {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
           {conflict && file && <div className="drop-msg warn live-conflict" role="alert">
             {file.name} was changed on disk, and you have unsaved changes here.

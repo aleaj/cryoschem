@@ -39,13 +39,26 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
 - **Custom component types** with your own ports, parameters and SVG symbol; import/export as a component library.
 - **Tidy layout** with an orthogonal wire router (wires go around elements in separate tracks; line order is kept).
 - **Rotate, flip (vertically or horizontally) and scale** elements (drag a corner to scale).
+- **Copy, cut, paste, duplicate** (Ctrl+C / X / V / D) elements with the wires between them, also between tabs and setups.
 - **Tags** with colours (e.g. a person or an experiment), via right-click.
 - **Cable colours by material** (Al, SS/SS, NbTi, CuNi, Cu, …) for cables set on wires.
 - **PDF datasheets** by drag and drop onto an element, stored in a datasheets folder (never inside the setup file).
 - **Export** to SVG and vector PDF: detailed lab sheet with legend, notes, parts table and title block, or a
-  monochrome publication figure at an exact journal width. **Copy image** puts a PNG of the diagram on the clipboard.
+  monochrome publication figure at an exact journal width. The lab sheet fills the page height. **Copy image** puts a
+  PNG of the diagram on the clipboard.
 - **Version compare**: highlight changes since a baseline or against a saved file. Moving elements is not a hardware
   change.
+- **Save / Save as** to a file of your choice; the open file is **live**: changes made on disk, e.g. by an AI agent
+  editing the JSON, appear in the diagram within a second ([Editing with an agent](#editing-with-an-agent)).
+- **Simulation (experimental)**: S-parameters (|S21|, |S12|, |S11|, |S22|) between any two ports picked in the diagram,
+  with generic models for every built-in type, cable loss from the COAX CO. cryogenic catalogue, 0.1 dB per connection,
+  −20 dB return loss per port, wires without a length taken as 0 length (optional ripple band with random phases); measured or vendor Touchstone data replace
+  the generic model. Also the **line temperature** (thermal photons, T_eff) at the end of an input line, per stage, and the **added noise**
+  of an output chain (Friis, from the amplifiers' noise temperature or added photons). Plots can be zoomed and copied.
+  All assumptions: [docs/SIMULATION.md](docs/SIMULATION.md).
+- **`npm run check`** validates a setup file (types, ports, wires, stages) and lists the component types.
+- **Double-click starters** for Windows, macOS and Linux (macOS/Linux not tested yet); needs Node.js, which can be
+  installed without admin rights.
 
 | Right-click: tags | Room-temperature instruments and DC looms |
 |---|---|
@@ -228,7 +241,7 @@ Project layout:
 | `src/layout/` | Node geometry, tidy layout, orthogonal wire router |
 | `src/render/` | SVG/PDF export (pure functions of the setup), paper and journal presets |
 | `src/symbols/` | SVG symbols (shared by canvas and export); sanitiser for user SVG |
-| `src/sim/` | Complex math, Touchstone v1 parser, 2-port cascade (simulation UI planned) |
+| `src/sim/` | Complex math, Touchstone v1 parser, generic models, cable data, N-port solver, line temperature (see docs/SIMULATION.md) |
 | `src/editor/` | React Flow canvas, palette, inspector, dialogs |
 | `server/` | Local datasheets store (Vite plugin and plain Node) |
 | `scripts/` | `serve`, `check` (setup validation for agents), Node version check, console banner |
