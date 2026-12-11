@@ -16,6 +16,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { baseSize, nodeBox, placedTransform, PORT_LABEL_FONT, portLabelLayout, rotationOf, scaleOf, type Pt } from '../layout/geometry';
 import { longestSegmentMid, roundedPath, routeWires } from '../layout/route';
+import { stretchGaps } from '../layout/stretch';
 import { TIDY_COMPACT, tidySetup, type TidyOptions } from '../layout/tidy';
 import { typeOf } from '../library/registry';
 import { tagColor, usedTags } from '../model/tags';
@@ -958,6 +959,9 @@ function detailedStyle(setup: Setup, o: DetailedOptions, s: number, marks: Map<s
 
 interface Arrangement { paper: PaperName; orientation: 'portrait' | 'landscape'; mode: 'below' | 'right'; s: number; blocksH: number; colW: number }
 
+/** Fill-page-height stretch: the drawing grows to at most this many times its own height. */
+const FILL_MAX = 2.5;
+
 function renderDetailed(original: Setup, o: DetailedOptions): ExportResult {
   const marks = o.notes ? noteMarks(original) : new Map<string, number>();
   // Compact layout: tidy a copy with column spacing sized to the labels (the setup itself is not changed).
@@ -1034,9 +1038,27 @@ function renderDetailed(original: Setup, o: DetailedOptions): ExportResult {
   const { paper, orientation, mode, s } = pick;
   const pw = orientation === 'portrait' ? PAPER_MM[paper].w : PAPER_MM[paper].h;
   const ph = orientation === 'portrait' ? PAPER_MM[paper].h : PAPER_MM[paper].w;
-  const m = o.marginMm, iw = pw - 2 * m;
+  const m = o.marginMm, iw = pw - 2 * m, ih = ph - 2 * m;
   st = detailedStyle(setup, o, s, marks);
   d = layoutDiagram(setup, st);
+  // Fill the page height: a drawing limited by the page width leaves empty space below it. Widen the vertical gaps
+  // between elements (symbols and text keep their size) until the drawing reaches the bottom of its area, at most
+  // FILL_MAX × its own height.
+  if (o.fillHeight) {
+    const want = Math.min((mode === 'right' ? ih : ih - pick.blocksH - GAP) / s, dh * FILL_MAX);
+    if (want > dh * 1.03) {
+      let extra = want - dh;
+      for (let i = 0; i < 3; i++) {
+        const cand = stretchGaps(setup, extra);
+        const dd = layoutDiagram(cand, st);
+        const h = dd.bbox.y1 - dd.bbox.y0, w = dd.bbox.x1 - dd.bbox.x0;
+        if (h > want * 1.005 || w > dw * 1.01) { extra -= h - want; continue; }
+        d = dd;
+        if (h > want * 0.995) break;
+        extra += want - h;
+      }
+    }
+  }
   const textPt = (minU * s) / PT_MM;
   if (textPt < DETAILED_MIN_PT) {
     warnings.push(`The drawing does not fit ${paper} at a readable scale: its smallest text would be ${textPt.toFixed(1)} pt (< ${DETAILED_MIN_PT} pt). ${paper === 'A4' ? 'Choose A3, t' : 'T'}urn off notes / the parts table, ${o.compact ? '' : 'turn on the compact layout, '}or use the publication preset.`);

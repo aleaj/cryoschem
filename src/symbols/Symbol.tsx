@@ -385,21 +385,15 @@ const SYMBOLS: Record<string, Draw> = {
       </>
     );
   },
-  // Main line in (bottom, 0.7) → out (top, 0.7); coupled arm cpl (left) … iso (top, 0.25),
-  // parallel to the main line in the coupling region, coupled end next to the input.
+  // Main line in (bottom, 0.7) → out (top, 0.7) through a tall rounded body. The coupled line is a bracket parallel to
+  // it inside the body; its lower end (next to the input) leaves to cpl (left), its upper end to iso (top, 0.25).
   coupler: () => {
-    const xm = 0.7 * H, xi = 0.25 * H, xa = 25.4;
+    const xm = 0.7 * H, xi = 0.25 * H, xa = 25;
     return (
       <>
-        {box}
+        <rect x={19.5} y={4} width={20} height={36} rx={6} {...BODY} />
         <line x1={xm} y1={0} x2={xm} y2={H} {...O} />
-        <line x1={0} y1={22} x2={9} y2={22} {...O} />
-        <line x1={xi} y1={0} x2={xi} y2={8} {...O} />
-        {/* routing of the coupled arm (detail weight, rounded) … */}
-        <path d={`M9 22 H12 Q14.5 22 14.5 24.5 V28.5 Q14.5 31 17 31 H${xa - 2.5} Q${xa} 31 ${xa} 28.5
-          M${xa} 15.5 Q${xa} 13 ${xa - 2.5} 13 H13.5 Q${xi} 13 ${xi} 10.5 V8`} {...D} />
-        {/* … and the coupled section, parallel to the main line */}
-        <line x1={xa} y1={15.5} x2={xa} y2={28.5} {...O} />
+        <path d={`M${xi} 0 V5.5 Q${xi} 9 ${xi + 3.5} 9 H${xa - 3.5} Q${xa} 9 ${xa} 12.5 V18.5 Q${xa} 22 ${xa - 3.5} 22 H0`} {...O} />
       </>
     );
   },
@@ -424,14 +418,11 @@ const SYMBOLS: Record<string, Draw> = {
       <path d="M22 22 H19.6 a1.35 1.35 0 0 0 -2.7 0 a1.35 1.35 0 0 0 -2.7 0 a1.35 1.35 0 0 0 -2.7 0 H9" {...D} />
     </>
   ),
+  // Terminator cap: a short lead into a filled block.
   termination: () => (
     <>
-      <line x1={22} y1={0} x2={22} y2={9} {...O} />
-      <path d={zigzag(22, 9, 29, 3, 4.5)} {...O} strokeWidth={1.3} />
-      <line x1={22} y1={29} x2={22} y2={34} {...O} />
-      <line x1={13} y1={34} x2={31} y2={34} {...O} />
-      <line x1={16.5} y1={37.5} x2={27.5} y2={37.5} {...O} />
-      <line x1={20} y1={41} x2={24} y2={41} {...O} />
+      <line x1={22} y1={0} x2={22} y2={13} {...O} />
+      <rect x={15.5} y={13} width={13} height={22} rx={3.5} fill="currentColor" stroke="currentColor" strokeWidth={1.2} strokeLinejoin="round" />
     </>
   ),
   // Chip drawn at the node's real size: a lead and a bond pad per port, on every side that has ports.

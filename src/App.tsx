@@ -31,6 +31,7 @@ import { datasheetServer, storeEmbedded } from './editor/datasheetApi';
 import { DatasheetsFolderDialog } from './editor/DatasheetsFolder';
 import { cableColor } from './model/materials';
 import { loadAutosave, saveAutosave } from './editor/autosave';
+import { copyFragment, fragmentOrigin, parseFragment, pasteFragment, type Fragment } from './model/clipboard';
 import { canCopyImage, copyPngToClipboard, svgToPng } from './render/clipboard';
 import { canSaveToFile, downloadText, openJsonFile, saveAs as saveFileAs, writeToHandle, type SetupFile } from './editor/fileAccess';
 
@@ -242,12 +243,21 @@ function Editor({ initial }: { initial: Setup }) {
   // rotating the selection) and when the inspector's element was already selected there (Ctrl+click);
   // otherwise the selection follows the inspector.
   const lastSel = useRef<string | undefined>(undefined);
+  /** Elements to select once they appear (after a paste). */
+  const pendingSel = useRef<Set<string> | null>(null);
   useEffect(() => {
     const selId = selection?.kind === 'component' ? selection.id : undefined;
     const sameSel = lastSel.current === selId;
     lastSel.current = selId;
+    const pend = pendingSel.current;
+    if (pend && buildNodes().some((n) => pend.has(n.id))) pendingSel.current = null;
     setRfNodes((prev) => {
       const old = new Map(prev.map((n) => [n.id, n]));
+      if (pend) return buildNodes().map((n) => {
+        const o = old.get(n.id);
+        const m = o?.measured ? { ...n, measured: o.measured } : n;
+        return { ...m, selected: pend.has(n.id) };
+      });
       const keep = sameSel || (selId !== undefined && !!old.get(selId)?.selected);
       return buildNodes().map((n) => {
         const o = old.get(n.id);
@@ -472,6 +482,86 @@ function Editor({ initial }: { initial: Setup }) {
     });
   }, [deleteConnection, setup, update]);
 
+  // ── copy / paste of elements (model/clipboard.ts). The system clipboard carries the fragment as JSON text, so it
+  // also works between tabs and setups; clipRef keeps the last copy for the context menu (reading the system
+  // clipboard from a menu would need a permission prompt). ──
+  const clipRef = useRef<Fragment | null>(null);
+  /** Last pointer position over the canvas (client px), for pasting where the mouse is. */
+  const pointer = useRef<{ x: number; y: number; inside: boolean }>({ x: 0, y: 0, inside: false });
+  /** Where the last paste went, so repeated pastes without moving the mouse step down-right. */
+  const lastPaste = useRef<{ at: { x: number; y: number }; pointer: { x: number; y: number } } | null>(null);
+  const copySelection = useCallback((ids: Set<string> = selectedIds()): Fragment | undefined => {
+    const frag = copyFragment(setup, ids);
+    if (frag) { clipRef.current = frag; lastPaste.current = null; }
+    return frag;
+  }, [setup, selectedIds]);
+  const paste = useCallback((frag: Fragment, at?: { x: number; y: number }) => {
+    const o = fragmentOrigin(frag);
+    let target = at;
+    if (!target) {
+      const p = pointer.current, lp = lastPaste.current;
+      if (p.inside && !(lp && lp.pointer.x === p.x && lp.pointer.y === p.y)) target = screenToFlowPosition({ x: p.x, y: p.y });
+      else target = lp ? { x: lp.at.x + 20, y: lp.at.y + 20 } : { x: o.x + 20, y: o.y + 20 };
+    }
+    const t = { x: Math.round(target.x / 5) * 5, y: Math.round(target.y / 5) * 5 };
+    lastPaste.current = { at: t, pointer: { x: pointer.current.x, y: pointer.current.y } };
+    const offset = { x: t.x - o.x, y: t.y - o.y };
+    const { setup: next, ids } = pasteFragment(setup, frag, offset);
+    pendingSel.current = new Set(ids);
+    update(() => next);
+    setSelection(ids.length === 1 ? { kind: 'component', id: ids[0] } : null);
+  }, [setup, update, screenToFlowPosition]);
+  const duplicate = useCallback((ids: Set<string> = selectedIds()) => {
+    const frag = copyFragment(setup, ids);
+    if (frag) { const o = fragmentOrigin(frag); paste(frag, { x: o.x + 20, y: o.y + 20 }); }
+  }, [setup, selectedIds, paste]);
+  const writeClip = (frag: Fragment) => { void navigator.clipboard?.writeText(JSON.stringify(frag)).catch(() => {}); };
+  const clipOps = useRef({ copySelection, paste, duplicate, deleteSel: (_ids: Set<string>) => {} });
+  clipOps.current = {
+    copySelection, paste, duplicate,
+    deleteSel: (ids) => { update((s) => removeComponents(s, ids)); setSelection(null); },
+  };
+  useEffect(() => {
+    const editable = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      const tag = el?.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el?.isContentEditable;
+    };
+    // Inside a dialog (export, component editor …) copy and paste act on that dialog, not the diagram.
+    const inDialog = () => !!document.querySelector('.xd, [role="dialog"]');
+    const onCopy = (e: ClipboardEvent, cut: boolean) => {
+      if (editable(e.target) || inDialog() || window.getSelection()?.toString()) return;
+      const ids = selectedIds();
+      const frag = clipOps.current.copySelection(ids);
+      if (!frag) return;
+      e.preventDefault();
+      e.clipboardData?.setData('text/plain', JSON.stringify(frag));
+      if (cut) clipOps.current.deleteSel(ids);
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (editable(e.target) || inDialog()) return;
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      const frag = parseFragment(text) ?? (text ? undefined : clipRef.current ?? undefined);
+      if (!frag) return;
+      e.preventDefault();
+      clipOps.current.paste(frag);
+    };
+    const c = (e: ClipboardEvent) => onCopy(e, false), x = (e: ClipboardEvent) => onCopy(e, true);
+    document.addEventListener('copy', c);
+    document.addEventListener('cut', x);
+    document.addEventListener('paste', onPaste);
+    return () => { document.removeEventListener('copy', c); document.removeEventListener('cut', x); document.removeEventListener('paste', onPaste); };
+  }, [selectedIds]);
+
+  const onPaneContextMenu = useCallback((e: ReactMouseEvent | globalThis.MouseEvent) => {
+    const frag = clipRef.current;
+    if (!frag) { closeMenu(); return; }
+    e.preventDefault();
+    const at = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const n = frag.components.length;
+    setMenu({ x: e.clientX, y: e.clientY, title: 'Canvas', items: [{ label: `Paste here (${n} element${n === 1 ? '' : 's'})`, action: () => paste(frag, at) }] });
+  }, [closeMenu, screenToFlowPosition, paste]);
+
   const onNodeContextMenu = useCallback((e: ReactMouseEvent, n: Node) => {
     if (n.type !== 'component' || n.id.startsWith('ghost:')) return;
     e.preventDefault();
@@ -499,10 +589,13 @@ function Editor({ initial }: { initial: Setup }) {
         { label: `Rotate 90° clockwise${many}`, action: () => update((s) => transformComponents(s, ids, { delta: 90 })) },
         { label: `Rotate 90° counter-clockwise${many}`, action: () => update((s) => transformComponents(s, ids, { delta: -90 })) },
         ...(transformed ? [{ label: `Reset size${many}`, action: () => update((s) => transformComponents(s, ids, { scale: 1 })) }] : []),
+        { label: `Copy${many}  (Ctrl+C)`, action: () => { const f = copySelection(ids); if (f) writeClip(f); } },
+        { label: `Cut${many}  (Ctrl+X)`, action: () => { const f = copySelection(ids); if (f) { writeClip(f); update((s) => removeComponents(s, ids)); setSelection(null); } } },
+        { label: `Duplicate${many}  (Ctrl+D)`, action: () => duplicate(ids) },
         { label: 'Delete element', danger: true, action: () => deleteComponent(inst.id) },
       ],
     });
-  }, [setup, update, deleteComponent, selectedIds]);
+  }, [setup, update, deleteComponent, selectedIds, copySelection, duplicate]);
 
   // ── setup file: the file the setup was opened from / saved to (Save writes back to it when the browser allows) ──
   const [file, setFile] = useState<SetupFile | undefined>();
@@ -565,6 +658,10 @@ function Editor({ initial }: { initial: Setup }) {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'd') {
+        const ids = selectedIds();
+        if (ids.size) { e.preventDefault(); clipOps.current.duplicate(ids); }
+      }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void (e.shiftKey ? fileOps.current.saveAsFile() : fileOps.current.saveFile()); }
     };
     window.addEventListener('keydown', h);
@@ -633,7 +730,9 @@ function Editor({ initial }: { initial: Setup }) {
       </header>
       <div className="main">
         <Palette setup={setup} update={update} />
-        <div className="canvas" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+        <div className="canvas" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
+          onMouseMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY, inside: true }; }}
+          onMouseLeave={() => { pointer.current = { ...pointer.current, inside: false }; }}>
           <WireActions.Provider value={wireActions}>
            <EditContext.Provider value={update}>
             <ReactFlow
@@ -646,7 +745,7 @@ function Editor({ initial }: { initial: Setup }) {
               onEdgeClick={(_, e) => !e.id.startsWith('ghost:') && setSelection({ kind: 'connection', id: e.id })}
               onPaneClick={() => setSelection(null)}
               onEdgeContextMenu={onEdgeContextMenu} onNodeContextMenu={onNodeContextMenu}
-              onPaneContextMenu={closeMenu} onMoveStart={closeMenu}
+              onPaneContextMenu={onPaneContextMenu} onMoveStart={closeMenu}
               connectionMode={ConnectionMode.Loose}
               snapToGrid snapGrid={[5, 5]}
               deleteKeyCode={['Delete', 'Backspace']}
