@@ -68,6 +68,8 @@ export interface DetailedOptions {
   tableFontPt: number;
   /** Draw a compact-tidied copy of the setup (does not change the setup itself). */
   compact: boolean;
+  /** Widen the vertical gaps between elements so the drawing fills the page height (symbols and text keep their size). */
+  fillHeight: boolean;
   wirePt: number;
   symbolPt: number;
   notes: boolean;
@@ -109,6 +111,7 @@ export const DETAILED_DEFAULTS: DetailedOptions = {
   fontPt: 10,
   tableFontPt: 8,
   compact: true,
+  fillHeight: true,
   wirePt: 0.6,
   symbolPt: 0.7,
   notes: true,

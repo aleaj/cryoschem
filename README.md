@@ -64,6 +64,10 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
 
 Notes:
 - Without the starter: `npm install`, then `npm run serve` (options: `--port 5190`, `--no-open`, `--datasheets <folder>`).
+- Node.js without admin rights: on Windows, download the **Windows .zip** (not the .msi installer) from nodejs.org,
+  unpack it into a folder of your own (e.g. `%LOCALAPPDATA%\nodejs`) and add that folder to your user PATH (search
+  "Edit environment variables for your account"). On macOS/Linux, [nvm](https://github.com/nvm-sh/nvm) installs Node.js
+  into your home folder.
 - On macOS/Linux the starters must be executable (`chmod +x start-cryoschem.*`) if a ZIP lost the permission.
 - On Windows each start also (re)creates a `CryoSchem` shortcut with the logo icon next to the starter (a `.bat` file
   cannot carry its own icon). Double-click `create-desktop-shortcut.bat` to put one on the desktop.
@@ -76,9 +80,16 @@ Notes:
 - **Inspect**: click an element or wire; the right panel shows everything about it. For an element: label, part
   (＋ creates a catalogue part), serial, stage, line, flip, rotation, size, datasheets, parameters, port names,
   Touchstone files. For a wire: cable type, material and length.
-- **Right-click** an element or wire: inspect, flip, rotate, tags, delete.
-- **Keys**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo/redo, Ctrl+S save, R / Shift+R rotate, H / V flip horizontally /
-  vertically.
+- **Right-click** an element or wire: inspect, flip, rotate, tags, copy, cut, duplicate, delete. Right-click on empty
+  canvas: paste here.
+- **Keys**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo/redo, Ctrl+S save, Ctrl+C / Ctrl+X / Ctrl+V copy, cut, paste,
+  Ctrl+D duplicate, R / Shift+R rotate, H / V flip horizontally / vertically.
+- **Copy and paste**: copies the selected elements and the wires between them (a wire to an element that is not copied
+  is left out). Paste puts them at the mouse pointer; pasting again without moving the mouse steps 20 px down-right.
+  A copy is a new physical unit: it gets a new id, and the serial number, measured S-parameters and the unit's own
+  attachments are not copied (label, part, parameters, port names, notes, tags and line are). The clipboard holds the
+  elements as JSON text, so you can paste into another tab or another setup; parts, cables, custom types and tags they
+  use are added there if missing (an entry with the same id that already exists is kept as it is).
 - **Flip**: right-click → Flip horizontally / vertically, or the checkboxes in the inspector. Both mirror the element in
   its own frame (before rotation). For two-ports, vertical flip means "mounted flipped" (signal flows upward) and counts
   as a hardware change; horizontal flip is layout only.
@@ -108,6 +119,10 @@ Notes:
   below 6 pt. Element labels are about 1.4× larger than port names. Legend and tables are at 8 pt.
 - "Compact layout for export" (on by default) tidies a copy with spacing sized to the labels, so the text can be larger;
   your diagram is not changed.
+- "Fill the page height" (on by default): when the page width sets the scale, the empty space below the drawing is
+  used by widening the vertical gaps between elements. Symbols and text keep their size; elements that are aligned
+  move together, so wires stay straight. The text size is set by the drawing's width (and the legend column beside
+  it), so a wide setup, e.g. with long DC breakout rows, still gets small text; the dialog shows the size.
 - Labels, values, part names, serials, cable type · length, tag and cable colours, numbered notes, legend with counts,
   parts table and title block (each can be switched off).
 

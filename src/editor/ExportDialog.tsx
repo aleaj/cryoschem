@@ -121,6 +121,8 @@ export function ExportDialog({ setup, onClose }: { setup: Setup; onClose: () => 
                 </div>
                 {check('Compact layout for export (does not change your diagram)', det.compact, (v) => D('compact', v),
                   'Runs the tidy layout on a copy, with spacing sized to the labels, so the text can be larger')}
+                {check('Fill the page height', det.fillHeight, (v) => D('fillHeight', v),
+                  'Spreads the elements vertically so the drawing reaches the bottom of the page; symbols and text keep their size')}
                 {check('Notes (numbered, listed below the drawing)', det.notes, (v) => D('notes', v))}
                 {check('Parts table', det.bom, (v) => D('bom', v))}
                 {check('Cable labels on wires', det.cableLabels, (v) => D('cableLabels', v))}
