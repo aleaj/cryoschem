@@ -328,6 +328,9 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .cnode.droptarget { background: rgba(37, 99, 235, .10); box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-ring); }
 .drop-msg { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 20; max-width: 70%; padding: 6px 12px; border-radius: 6px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 12px; box-shadow: 0 2px 8px rgba(15, 23, 42, .15); cursor: pointer; }
 .drop-msg.warn { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+.drop-msg.live-conflict { bottom: 52px; cursor: default; display: flex; gap: 8px; align-items: center; }
+.drop-msg.live-conflict button { font: inherit; padding: 2px 8px; border-radius: 4px; border: 1px solid #fca5a5; background: #fff; color: inherit; cursor: pointer; }
+.statusbar .live { color: #047857; }
 .attlist { list-style: none; margin: 0 0 6px; padding: 0; }
 .attlist li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid #eef2f7; font-size: 12px; }
 .attlist li .aname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

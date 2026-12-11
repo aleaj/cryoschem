@@ -14,7 +14,8 @@
     "build:single": "vite build --mode single",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "example": "tsx scripts/write-example.ts"
+    "example": "tsx scripts/write-example.ts",
+    "check": "tsx scripts/check.ts"
   },
   "dependencies": {
     "@expo-google-fonts/arimo": "^0.4.3",
