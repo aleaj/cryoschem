@@ -20,6 +20,7 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
 - [Export](#export)
 - [Datasheets (PDF attachments)](#datasheets-pdf-attachments)
 - [Setup files and version compare](#setup-files-and-version-compare)
+- [Editing with an agent](#editing-with-an-agent)
 - [Development](#development)
 - [Licence](#licence)
 
@@ -186,6 +187,25 @@ datasheets/
 - `setups/cooldown-18.json` is the example, transcribed from a lab-notebook sketch
   ([docs/cooldown-18-sketch.jpg](docs/cooldown-18-sketch.jpg)). Items marked `[sketch?]` are uncertain readings.
 
+## Editing with an agent
+Setup files can be edited by an AI agent (e.g. Claude Code started in this folder) while you watch the diagram change:
+
+1. Open the setup with **Open…** (or **Save as…** into `setups/`). The status bar shows **● live**: the app checks the
+   file every second and loads changes made on disk, each as one undo step.
+2. Ask the agent for the change in plain words. It edits the JSON and checks it with `npm run check -- setups/<file>.json`.
+3. If you have unsaved changes in the app when the file changes, nothing is overwritten: a banner asks whether to load the
+   file or keep your version. A half-written or broken file is reported in the status bar and not loaded.
+
+No connector (MCP) is needed. Live reload needs Edge or Chrome. The agent's instructions (file format, ids, positions,
+rules such as never inventing part numbers) are in [docs/AGENT-EDITING.md](docs/AGENT-EDITING.md), and `CLAUDE.md`
+points Claude Code to them.
+
+`npm run check` is also useful on its own:
+- `npm run check -- setups/x.json`: unknown types, parts, stages or lines, wires to ports that do not exist, duplicate
+  ids (errors); wrong stage for the position, overlapping elements, two wires on one port (warnings).
+- `--write` rewrites the file in canonical form; `--tidy` also runs the Tidy layout.
+- `npm run check -- --types [filter]` lists component types with their port ids and parameters.
+
 ## Development
 ```
 npm install
@@ -211,7 +231,7 @@ Project layout:
 | `src/sim/` | Complex math, Touchstone v1 parser, 2-port cascade (simulation UI planned) |
 | `src/editor/` | React Flow canvas, palette, inspector, dialogs |
 | `server/` | Local datasheets store (Vite plugin and plain Node) |
-| `scripts/` | `serve`, Node version check, console banner |
+| `scripts/` | `serve`, `check` (setup validation for agents), Node version check, console banner |
 | `docs/` | Roadmap, logo, screenshots, example sketch |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for planned work (S-parameter cascade along a path, more export options).

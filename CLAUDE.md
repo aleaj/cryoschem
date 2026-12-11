@@ -63,6 +63,12 @@ Wants precise, sourced statements; say "not sure" rather than guess. Researcher 
 ## Commands
 `npm install` · `npm run dev` · `npm test` · `npm run typecheck` · `npm run build` · `npm run build:single`
 (single self-contained HTML; no attachments) · `npm run serve` (local server incl. datasheets) · `npm run example` (regenerate setups/cooldown-18.json).
+`npm run check -- <setup.json> [--write|--tidy]` validates a setup file (`model/validate.ts`); `npm run check -- --types [filter]` lists types and ports.
+
+## Editing setup files (as an agent)
+When asked to change a wiring diagram, edit the setup JSON directly and follow `docs/AGENT-EDITING.md` (format, ids,
+positions, rules). Run `npm run check` after every edit. The app reloads a file opened via Open… / Save as… live
+(polls its File System Access handle; one undo step per change from disk).
 
 ## Stack notes
 Vite 8, React 18, TypeScript 7, @xyflow/react **v13**: change handlers receive a Changeset —

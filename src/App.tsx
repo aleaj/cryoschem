@@ -31,6 +31,7 @@ import { datasheetServer, storeEmbedded } from './editor/datasheetApi';
 import { DatasheetsFolderDialog } from './editor/DatasheetsFolder';
 import { cableColor } from './model/materials';
 import { loadAutosave, saveAutosave } from './editor/autosave';
+import { validateSetup } from './model/validate';
 import { copyFragment, fragmentOrigin, parseFragment, pasteFragment, type Fragment } from './model/clipboard';
 import { canCopyImage, copyPngToClipboard, svgToPng } from './render/clipboard';
 import { canSaveToFile, downloadText, openJsonFile, saveAs as saveFileAs, writeToHandle, type SetupFile } from './editor/fileAccess';
@@ -601,25 +602,74 @@ function Editor({ initial }: { initial: Setup }) {
   const [file, setFile] = useState<SetupFile | undefined>();
   /** Serialised setup as last written to / read from `file` (for the unsaved-changes mark). */
   const [fileText, setFileText] = useState<string | undefined>();
+  // Live reload: the open file is polled (File System Access handle) and changes made on disk, e.g. by an agent
+  // editing the JSON, are loaded as one undo step. With unsaved changes here, the user decides (conflict banner).
+  /** Text last read from or written to the file (to ignore our own saves). */
+  const diskText = useRef<string | undefined>(undefined);
+  const diskMod = useRef(0);
+  const [live, setLive] = useState<{ at: Date; errors: number; error?: string } | null>(null);
+  const [conflict, setConflict] = useState<{ setup: Setup } | null>(null);
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
   const dirty = useMemo(() => !!file && fileText !== serializeSetup(setup), [file, fileText, setup]);
   const saveAsFile = useCallback(async () => {
     const text = serializeSetup(setup);
     try {
       const f = await saveFileAs(file?.name ?? `${setup.id}.json`, text);
-      if (f) { setFile(f); setFileText(text); }
+      if (f) { setFile(f); setFileText(text); diskText.current = text; setConflict(null); }
     } catch (err) { alert(`Save as failed: ${(err as Error).message}`); }
   }, [setup, file]);
   const saveFile = useCallback(async () => {
     const text = serializeSetup(setup);
     if (file?.handle) {
-      try { await writeToHandle(file.handle, text); setFileText(text); }
+      if (conflictRef.current && !confirm(`${file.name} was changed on disk (e.g. by an agent) after your last load. Overwrite it with the setup shown here?`)) return;
+      try { await writeToHandle(file.handle, text); setFileText(text); diskText.current = text; setConflict(null); }
       catch (err) { alert(`Could not write ${file.name}: ${(err as Error).message}. Use Save as….`); }
     } else if (canSaveToFile()) await saveAsFile();
     else { const name = file?.name ?? `${setup.id}.json`; downloadText(name, text); setFile({ name }); setFileText(text); }
   }, [setup, file, saveAsFile]);
   const fileOps = useRef({ saveFile, saveAsFile });
   fileOps.current = { saveFile, saveAsFile };
-  const forgetFile = () => { setFile(undefined); setFileText(undefined); };
+  const forgetFile = () => { setFile(undefined); setFileText(undefined); setConflict(null); setLive(null); };
+  const liveRef = useRef({ dirty, update });
+  liveRef.current = { dirty, update };
+  useEffect(() => {
+    const handle = file?.handle;
+    if (!handle) return;
+    let stop = false, busy = false;
+    const tick = async () => {
+      if (busy || stop) return;
+      busy = true;
+      try {
+        const f = await handle.getFile();
+        if (stop || f.lastModified === diskMod.current) return;
+        diskMod.current = f.lastModified;
+        const text = await f.text();
+        if (stop || text === diskText.current) return;
+        diskText.current = text;
+        let next: Setup;
+        try { next = parseSetup(text); }
+        catch (err) { setLive({ at: new Date(), errors: 0, error: `not loaded: ${(err as Error).message}` }); return; }
+        const errors = validateSetup(next).filter((p) => p.level === 'error').length;
+        setLive({ at: new Date(), errors });
+        if (liveRef.current.dirty) { setConflict({ setup: next }); return; }
+        liveRef.current.update(() => next);
+        setFileText(serializeSetup(next));
+        setConflict(null);
+      } catch (err) {
+        if (!stop) setLive({ at: new Date(), errors: 0, error: `cannot read the file: ${(err as Error).message}` });
+      } finally { busy = false; }
+    };
+    const id = setInterval(() => void tick(), 1000);
+    return () => { stop = true; clearInterval(id); };
+  }, [file]);
+  const loadConflict = () => {
+    if (!conflict) return;
+    const next = conflict.setup;
+    update(() => next);
+    setFileText(serializeSetup(next));
+    setConflict(null);
+  };
 
   // ── copy the diagram as a PNG (publication figure, rendered from the Setup like the export) ──
   const [copyState, setCopyState] = useState<'idle' | 'busy' | 'done'>('idle');
@@ -675,7 +725,7 @@ function Editor({ initial }: { initial: Setup }) {
     try {
       const s = parseSetup(f.text);
       if (asBaseline) setBaseline({ name: f.name, setup: s });
-      else { replace(s); setSelection(null); fitSoon(); setFile({ name: f.name, handle: f.handle }); setFileText(serializeSetup(s)); }
+      else { replace(s); setSelection(null); fitSoon(); setFile({ name: f.name, handle: f.handle }); setFileText(serializeSetup(s)); diskText.current = f.text; diskMod.current = 0; setConflict(null); setLive(null); }
     } catch (err) { alert((err as Error).message); }
   };
 
@@ -784,6 +834,11 @@ function Editor({ initial }: { initial: Setup }) {
             </div>
           )}
           {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
+          {conflict && file && <div className="drop-msg warn live-conflict" role="alert">
+            {file.name} was changed on disk, and you have unsaved changes here.
+            <button onClick={loadConflict}>Load the file</button>
+            <button onClick={() => setConflict(null)} title="Keep the setup shown here; the next Save overwrites the file">Keep mine</button>
+          </div>}
           {dropMsg && <div className={`drop-msg${dropMsg.ok ? '' : ' warn'}`} role="status" onClick={() => setDropMsg(null)}>{dropMsg.text}</div>}
         </div>
         <Inspector setup={setup} selection={selection} diff={diff} compareName={baseline?.name} update={update} select={setSelection}
@@ -799,6 +854,9 @@ function Editor({ initial }: { initial: Setup }) {
         <span className="grow" />
         {file && <span className={dirty ? 'warn' : undefined} title={file.handle ? 'Save (Ctrl+S) writes to this file' : 'Downloaded under this name; Save downloads again'}>
           {file.name}{dirty ? ' · unsaved changes' : ' · saved'}</span>}
+        {file?.handle && <span className={live?.error || live?.errors ? 'warn' : 'live'}
+          title={`Live: changes made to ${file.name} on disk (e.g. by an agent) appear here within a second, as one undo step.${live ? ` Last change from disk: ${live.at.toLocaleTimeString()}.` : ''}${live?.errors ? ' The file has errors: run npm run check on it.' : ''}`}>
+          {live?.error ? `● file on disk ${live.error}` : `● live${live ? ` · reloaded ${live.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}${live?.errors ? ` · ${live.errors} error${live.errors > 1 ? 's' : ''}` : ''}`}</span>}
         <span>zoom {zoomPct} %</span>
         <span className={saved && !saved.ok ? 'warn' : undefined}
           title={`The current setup is kept in this browser's storage (${saved?.where === 'localstorage' ? 'localStorage: IndexedDB unavailable' : 'IndexedDB'}) and restored on reload. Use Save to keep a file.${saved ? ` Size ${formatBytes(saved.bytes)}.` : ''}`}>
