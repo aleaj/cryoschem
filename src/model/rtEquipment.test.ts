@@ -4,7 +4,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { nodeSize, portPosition } from '../layout/geometry';
 import { BUILTIN_CATEGORIES, COMPONENT_TYPES } from '../library/componentTypes';
 import { shortTypeName } from '../render/legend';
@@ -15,7 +15,7 @@ import type { Instance, Setup } from './types';
 
 const inst = (id: string, type: string, extra: Partial<Instance> = {}): Instance =>
   ({ id, type, stage: 'RT', position: { x: 0, y: 0 }, ...extra });
-const withComps = (...cs: Instance[]): Setup => ({ ...structuredClone(cooldown18), components: [...cooldown18.components, ...cs] });
+const withComps = (...cs: Instance[]): Setup => ({ ...structuredClone(exampleSetup), components: [...exampleSetup.components, ...cs] });
 const RT_TYPES = ['vna2', 'vna4', 'opx', 'octave', 'digitizer', 'sgs100a', 'ddg', 'rbclock', 'dccurrentsource', 'dcvoltagesource', 'iqmixer', 'irmixer', 'rtamp', 'varatt'];
 
 describe('RT types', () => {
@@ -148,7 +148,7 @@ describe('RT types', () => {
     const att = idealNetwork(inst('v', 'varatt', { params: { attenuationDb: 6 } }), s)!;
     expect(att.s[0][1][0].re).toBeCloseTo(10 ** (-6 / 20), 6);
     // existing types keep their ideal models
-    expect(idealNetwork(cooldown18.components.find((c) => c.id === 'in1-a4k')!, cooldown18)).toBeDefined();
+    expect(idealNetwork(exampleSetup.components.find((c) => c.id === 'in1-a4k')!, exampleSetup)).toBeDefined();
   });
 });
 

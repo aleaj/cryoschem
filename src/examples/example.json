@@ -4,7 +4,6 @@
     {
       "id": "circ1",
       "line": "out1",
-      "notes": "Band not written in sketch [sketch?]",
       "params": {
         "fMaxGHz": 8,
         "fMinGHz": 4
@@ -129,7 +128,7 @@
     {
       "id": "drive2-lpf",
       "line": "drive2",
-      "part": "kl-lpf-12",
+      "part": "lpf-12",
       "position": {
         "x": 798,
         "y": 618
@@ -149,19 +148,6 @@
       "type": "terminal"
     },
     {
-      "id": "gkp",
-      "label": "GKP storage",
-      "params": {
-        "ports": 1
-      },
-      "position": {
-        "x": 778,
-        "y": 1238
-      },
-      "stage": "MXC",
-      "type": "device"
-    },
-    {
       "id": "in1-a4k",
       "line": "in1",
       "params": {
@@ -177,11 +163,10 @@
     {
       "id": "in1-amxc",
       "line": "in1",
-      "notes": "Sketch label under the attenuator reads \"QMC…\" [sketch?]",
       "params": {
         "attenuationDb": 30
       },
-      "part": "qmc-att",
+      "part": "att-cryo",
       "position": {
         "x": 58,
         "y": 618
@@ -215,7 +200,7 @@
     {
       "id": "in1-lpf",
       "line": "in1",
-      "part": "kl-lpf-12",
+      "part": "lpf-12",
       "position": {
         "x": 58,
         "y": 493
@@ -276,7 +261,6 @@
     {
       "id": "in2-ecco",
       "line": "in2",
-      "notes": "Annotated \"(cute)\"/\"(cube)\" in sketch [sketch?]",
       "position": {
         "x": 983,
         "y": 708
@@ -287,7 +271,7 @@
     {
       "id": "in2-lpf",
       "line": "in2",
-      "part": "kl-lpf-12",
+      "part": "lpf-12",
       "position": {
         "x": 983,
         "y": 493
@@ -322,7 +306,6 @@
     {
       "id": "in3-amxc",
       "line": "in3",
-      "notes": "Heavily over-written in the sketch; value read as 30 dB [sketch?]",
       "params": {
         "attenuationDb": 30
       },
@@ -359,7 +342,7 @@
     {
       "id": "in3-lpf",
       "line": "in3",
-      "part": "kl-lpf-12",
+      "part": "lpf-12",
       "position": {
         "x": 428,
         "y": 493
@@ -407,7 +390,7 @@
       "flip": true,
       "id": "out1-iso",
       "line": "out1",
-      "part": "keenlion-iso-4-8",
+      "part": "iso-4-8",
       "position": {
         "x": 243,
         "y": 708
@@ -419,7 +402,7 @@
       "flip": true,
       "id": "out1-iso2",
       "line": "out1",
-      "part": "lnf-dual-4-8",
+      "part": "iso2-4-8",
       "position": {
         "x": 243,
         "y": 798
@@ -546,8 +529,7 @@
       "flip": true,
       "id": "out3-iso2",
       "line": "out3",
-      "notes": "Labelled \"QCX 4–12\" in sketch. Changed to Quinstar 4–12 this cooldown.",
-      "part": "quinstar-4-12",
+      "part": "iso2-4-12",
       "position": {
         "x": 613,
         "y": 798
@@ -565,6 +547,19 @@
       },
       "stage": "RT",
       "type": "terminal"
+    },
+    {
+      "id": "sample",
+      "label": "Sample A",
+      "params": {
+        "ports": 1
+      },
+      "position": {
+        "x": 778,
+        "y": 1238
+      },
+      "stage": "MXC",
+      "type": "device"
     },
     {
       "id": "sw1",
@@ -685,9 +680,9 @@
         "component": "cpl2",
         "port": "in"
       },
-      "id": "w-cpl2.in-gkp.1",
+      "id": "w-cpl2.in-sample.1",
       "to": {
-        "component": "gkp",
+        "component": "sample",
         "port": "1"
       }
     },
@@ -1133,7 +1128,7 @@
     }
   ],
   "files": {},
-  "id": "cooldown-18",
+  "id": "example",
   "lines": [
     {
       "id": "in1",
@@ -1153,7 +1148,6 @@
     {
       "id": "out3",
       "label": "Out 3",
-      "notes": "Eccosorb removed; loose connections found (Cooldown 18).",
       "role": "output"
     },
     {
@@ -1177,12 +1171,16 @@
       "role": "output"
     }
   ],
-  "name": "Cooldown 18",
-  "notes": "Transcribed from lab notebook sketch (docs/cooldown-18-sketch.jpg). Items marked [sketch?] are uncertain readings — please check.\nRemoved Eccosorb from Out 3. Changed circulator to Quinstar 4–12.\nFound loose connections in Out 3.\nSW1, SW2 (except port 5) and SW3 outputs go to samples — not drawn in the sketch.",
+  "name": "Example setup",
+  "notes": "Illustrative example, not a real fridge. Parts are generic placeholders without datasheets.\nSW1, SW2 (except port 5) and SW3 outputs go to samples, not drawn here.",
   "parts": [
     {
-      "id": "keenlion-iso-4-8",
-      "manufacturer": "Keenlion",
+      "id": "att-cryo",
+      "model": "Cryogenic attenuator",
+      "type": "attenuator"
+    },
+    {
+      "id": "iso-4-8",
       "model": "4–8 GHz isolator",
       "params": {
         "fMaxGHz": 8,
@@ -1191,20 +1189,17 @@
       "type": "isolator"
     },
     {
-      "id": "kl-lpf-12",
-      "manufacturer": "K&L",
-      "model": "12 GHz low-pass",
-      "notes": "Written \"KSC/K&L 12 GHz LPF\" in sketch; vendor reading uncertain [sketch?]. Add model number + datasheet.",
+      "id": "iso2-4-12",
+      "model": "4–12 GHz double isolator",
       "params": {
-        "cutoffGHz": 12
+        "fMaxGHz": 12,
+        "fMinGHz": 4
       },
-      "type": "lowpass"
+      "type": "isolator2"
     },
     {
-      "id": "lnf-dual-4-8",
-      "manufacturer": "LNF?",
-      "model": "4–8 GHz dual-junction",
-      "notes": "Sketch reads \"4-8 CNF\" — possibly Low Noise Factory [sketch?].",
+      "id": "iso2-4-8",
+      "model": "4–8 GHz double isolator",
       "params": {
         "fMaxGHz": 8,
         "fMinGHz": 4
@@ -1212,22 +1207,12 @@
       "type": "isolator2"
     },
     {
-      "id": "qmc-att",
-      "manufacturer": "QMC",
-      "model": "cryogenic attenuator",
-      "notes": "Vendor read from sketch [sketch?].",
-      "type": "attenuator"
-    },
-    {
-      "id": "quinstar-4-12",
-      "manufacturer": "Quinstar",
-      "model": "4–12 GHz circulator",
-      "notes": "Labelled \"QCX\" in sketch [sketch?].",
+      "id": "lpf-12",
+      "model": "12 GHz low-pass filter",
       "params": {
-        "fMaxGHz": 12,
-        "fMinGHz": 4
+        "cutoffGHz": 12
       },
-      "type": "isolator2"
+      "type": "lowpass"
     }
   ],
   "schema": "cryoschem/setup@1",

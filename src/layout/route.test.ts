@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { insertDcLooms } from '../library/templates';
 import { portsOf } from '../model/resolve';
 import { serializeSetup } from '../model/serialize';
@@ -10,11 +10,11 @@ import { collinearOverlaps, longestSegmentMid, roundedPath, routeWires, routeWir
 import { tidySetup } from './tidy';
 
 /**
- * The user's case: Cooldown 18 plus a 12-port device below SW1 / SW2, wired from every free bottom port of both
+ * The user's case: the example setup plus a 12-port device below SW1 / SW2, wired from every free bottom port of both
  * switches (SW2 port 5 is taken by the Drive 2 coupler), device ports 1…11 left to right.
  */
 function twelvePort(): Setup {
-  const s = structuredClone(cooldown18);
+  const s = structuredClone(exampleSetup);
   const sw1 = s.components.find((c) => c.id === 'sw1')!, sw2 = s.components.find((c) => c.id === 'sw2')!;
   s.components.push({
     id: 'dev12', type: 'device', label: 'Device', stage: 'MXC', params: { ports: 12 },
@@ -35,12 +35,12 @@ function twelvePort(): Setup {
 const looms = (s: Setup) => insertDcLooms(s, { looms: 2, pairs: 12 }).setup;
 
 const FIXTURES: [string, () => Setup][] = [
-  ['Cooldown 18', () => cooldown18],
-  ['Cooldown 18 after tidy', () => tidySetup(cooldown18)],
+  ['the example setup', () => exampleSetup],
+  ['the example setup after tidy', () => tidySetup(exampleSetup)],
   ['12-port device', twelvePort],
   ['12-port device after tidy', () => tidySetup(twelvePort())],
-  ['Cooldown 18 + 2 DC looms', () => looms(cooldown18)],
-  ['Cooldown 18 after tidy + 2 DC looms', () => looms(tidySetup(cooldown18))],
+  ['the example setup + 2 DC looms', () => looms(exampleSetup)],
+  ['the example setup after tidy + 2 DC looms', () => looms(tidySetup(exampleSetup))],
 ];
 
 /** Proper crossings (interior points of both segments) between different wires. */
@@ -136,8 +136,8 @@ describe('routeWires', () => {
     });
   }
 
-  it('keeps facing aligned wires straight on Cooldown 18 after tidy', () => {
-    const t = tidySetup(cooldown18);
+  it('keeps facing aligned wires straight on the example setup after tidy', () => {
+    const t = tidySetup(exampleSetup);
     const routes = routeWires(t);
     const byId = new Map(t.components.map((c) => [c.id, c]));
     let aligned = 0;
@@ -161,7 +161,7 @@ describe('routeWires', () => {
   });
 
   it('routes DC looms as straight verticals', () => {
-    const s = looms(cooldown18);
+    const s = looms(exampleSetup);
     const loomIds = new Set(s.components.filter((c) => c.id.startsWith('dc')).map((c) => c.id));
     const routes = routeWires(s);
     const wires = s.connections.filter((w) => loomIds.has(w.from.component) && loomIds.has(w.to.component));
@@ -173,8 +173,8 @@ describe('routeWires', () => {
     }
   });
 
-  it('is fast: Cooldown 18 + two 12-pair looms well under 50 ms', () => {
-    for (const s of [looms(cooldown18), looms(tidySetup(cooldown18)), twelvePort()]) {
+  it('is fast: the example setup + two 12-pair looms well under 50 ms', () => {
+    for (const s of [looms(exampleSetup), looms(tidySetup(exampleSetup)), twelvePort()]) {
       routeWires(s); // warm-up (JIT)
       const t0 = performance.now();
       for (let i = 0; i < 5; i++) routeWires(s);
@@ -184,12 +184,12 @@ describe('routeWires', () => {
   });
 
   it('stores nothing in the Setup', () => {
-    const before = serializeSetup(cooldown18);
-    routeWires(cooldown18);
-    routeWires(tidySetup(cooldown18));
-    expect(serializeSetup(cooldown18)).toBe(before);
-    const file = readFileSync(new URL('../../setups/cooldown-18.json', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    expect(serializeSetup(cooldown18)).toBe(file);
+    const before = serializeSetup(exampleSetup);
+    routeWires(exampleSetup);
+    routeWires(tidySetup(exampleSetup));
+    expect(serializeSetup(exampleSetup)).toBe(before);
+    const file = readFileSync(new URL('../examples/example.json', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    expect(serializeSetup(exampleSetup)).toBe(file);
   });
 });
 

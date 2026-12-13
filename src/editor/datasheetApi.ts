@@ -7,7 +7,7 @@ import { embeddedAttachments, pdfBytes, type MigratedFile, type AttachTarget } f
 import { ownerDir } from '../model/datasheetPath';
 import type { Setup } from '../model/types';
 
-export const NEEDS_SERVER = 'File attachments need the local server: start CryoSchem with npm run dev or npm run serve (start-cryoschem.bat / .command / .sh).';
+export const NEEDS_SERVER = 'Attaching PDFs needs the CryoSchem app (download it from github.com/aleaj/cryoschem/releases) or the local server (npm run serve). This page alone cannot write files.';
 const HEADERS = { 'X-CryoSchem': '1' };
 
 let probe: Promise<boolean> | undefined;

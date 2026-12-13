@@ -2,7 +2,7 @@
  * Upgrading files from before DC pins (one 'dc-pair' port per twisted pair) on load: model/migrate.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { insertDcLooms } from '../library/templates';
 import { migrateSetup } from './migrate';
 import { orphanedConnections } from './resolve';
@@ -16,7 +16,7 @@ const wire = (id: string, a: string, ap: string, b: string, bp: string, cable?: 
 
 /** A file as an older version wrote it: a loom with an RT connector with per-pair ports, a coil, a 2-channel source. */
 function oldFile(): Setup {
-  const { setup } = insertDcLooms(cooldown18, { looms: 1 });
+  const { setup } = insertDcLooms(exampleSetup, { looms: 1 });
   // the old template: an RT connector (with "one port per pair") instead of the RT breakout
   const components = setup.components.map((c) => (c.id === 'dc1-rt'
     ? { ...c, type: 'dcconnector', flip: undefined, params: { ...c.params, pairPorts: true } } : c));
@@ -53,10 +53,10 @@ describe('migrating DC pair ports to pins', () => {
   it('is idempotent and leaves current files (and cooldown 18) unchanged', () => {
     const once = migrateSetup(oldFile());
     expect(migrateSetup(once)).toBe(once);
-    expect(migrateSetup(cooldown18)).toBe(cooldown18);
-    const looms = insertDcLooms(cooldown18).setup;
+    expect(migrateSetup(exampleSetup)).toBe(exampleSetup);
+    const looms = insertDcLooms(exampleSetup).setup;
     expect(migrateSetup(looms)).toBe(looms);
-    expect(serializeSetup(parseSetup(serializeSetup(cooldown18)))).toBe(serializeSetup(cooldown18));
+    expect(serializeSetup(parseSetup(serializeSetup(exampleSetup)))).toBe(serializeSetup(exampleSetup));
   });
 
   it('a pair port wired to a port that still exists (custom dc-pair type): first pin only, with a note', () => {
@@ -65,9 +65,9 @@ describe('migrating DC pair ports to pins', () => {
       ports: [{ id: 'x', side: 'top', kind: 'dc-pair' }],
     };
     const s0: Setup = {
-      ...structuredClone(cooldown18), customTypes: [def],
-      components: [...cooldown18.components, inst('bo', 'dcbreakout', { params: { pairs: 4 } }), inst('fb', 'filterbox')],
-      connections: [...cooldown18.connections, wire('w', 'fb', 'x', 'bo', 'p4')],
+      ...structuredClone(exampleSetup), customTypes: [def],
+      components: [...exampleSetup.components, inst('bo', 'dcbreakout', { params: { pairs: 4 } }), inst('fb', 'filterbox')],
+      connections: [...exampleSetup.connections, wire('w', 'fb', 'x', 'bo', 'p4')],
     };
     const s = migrateSetup(s0);
     const w = s.connections.find((c) => c.id === 'w')!;
@@ -78,9 +78,9 @@ describe('migrating DC pair ports to pins', () => {
 
   it('pair numbers beyond the pin count are left alone (reported as orphaned, not guessed)', () => {
     const s0: Setup = {
-      ...structuredClone(cooldown18),
-      components: [...cooldown18.components, inst('bo', 'dcbreakout', { params: { pairs: 2 } }), inst('coil', 'dccoil')],
-      connections: [...cooldown18.connections, wire('w', 'bo', 'p5', 'coil', 'pair')],
+      ...structuredClone(exampleSetup),
+      components: [...exampleSetup.components, inst('bo', 'dcbreakout', { params: { pairs: 2 } }), inst('coil', 'dccoil')],
+      connections: [...exampleSetup.connections, wire('w', 'bo', 'p5', 'coil', 'pair')],
     };
     const s = migrateSetup(s0);
     // the coil end still migrates (pair → a, b), but there is no pin pair for p5: one wire, the breakout end kept

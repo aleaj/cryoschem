@@ -1,7 +1,7 @@
 /**
  * Test setups for the tidy layout (used by tidy.test.ts and for measurements). Not used by the app.
  */
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { insertDcLooms } from '../library/templates';
 import { portsOf } from '../model/resolve';
 import type { Connection, Instance, Setup } from '../model/types';
@@ -17,12 +17,12 @@ export function freeBottomPorts(s: Setup, id: string): string[] {
 }
 
 /**
- * The user's case: Cooldown 18 plus a 12-port device ("dev12", ports on top) fed from every free output of
+ * The user's case: the example setup plus a 12-port device ("dev12", ports on top) fed from every free output of
  * SW1 (ports 1–6 → device 1–6) and SW2 (1–4, 6 → device 7–11; SW2.5 goes to the coupler); SW3 unconnected.
  * The device is dropped at an arbitrary position, as after a drag from the palette.
  */
 export function twelvePortFixture(): Setup {
-  const s = structuredClone(cooldown18);
+  const s = structuredClone(exampleSetup);
   const dev: Instance = { id: 'dev12', type: 'device', label: 'Chip A', stage: 'MXC', params: { ports: 12 }, position: { x: 1500, y: 700 } };
   const feeds = [...freeBottomPorts(s, 'sw1').map((p) => ['sw1', p]), ...freeBottomPorts(s, 'sw2').map((p) => ['sw2', p])];
   return {
@@ -35,17 +35,17 @@ export function twelvePortFixture(): Setup {
   };
 }
 
-/** Cooldown 18 with 2 × 12-pair DC looms and a flux coil on pair 3 (pins 5, 6) of the first MXC breakout. */
+/** the example setup with 2 × 12-pair DC looms and a flux coil on pair 3 (pins 5, 6) of the first MXC breakout. */
 export function dcLoomFixture(): Setup {
-  const { setup } = insertDcLooms(cooldown18, { looms: 2, pairs: 12 });
+  const { setup } = insertDcLooms(exampleSetup, { looms: 2, pairs: 12 });
   const bo = setup.components.find((c) => c.type === 'dcbreakout' && !c.flip)!;
   const coil: Instance = { id: 'coil1', type: 'dccoil', label: 'Flux coil', stage: bo.stage, params: { purpose: 'flux bias' }, position: { x: 200, y: 900 } };
   return { ...setup, components: [...setup.components, coil], connections: [...setup.connections, wire(bo.id, 'pin5', 'coil1', 'a'), wire(bo.id, 'pin6', 'coil1', 'b')] };
 }
 
-/** Cooldown 18 with a device that has 6 ports on the left and 6 on the right, fed from In 2 (left) and Out 2 (right). */
+/** the example setup with a device that has 6 ports on the left and 6 on the right, fed from In 2 (left) and Out 2 (right). */
 export function sidePortFixture(): Setup {
-  const s = structuredClone(cooldown18);
+  const s = structuredClone(exampleSetup);
   const dev: Instance = { id: 'dev26', type: 'device', label: 'Chip B', stage: 'MXC', params: { ports: 0, portsLeft: 6, portsRight: 6 }, position: { x: 300, y: 1300 } };
   return {
     ...s,
@@ -62,14 +62,14 @@ const OCTAVE_UNUSED = [
 ];
 
 /**
- * Room-temperature equipment above Cooldown 18 (plus one 12-pair DC loom with its RT breakout box):
+ * Room-temperature equipment above the example setup (plus one 12-pair DC loom with its RT breakout box):
  * a 2-port VNA on In 1 (P1) and Out 1 (P2); an OPX+ whose AO1–AO4 feed the Octave's I1/Q1, I2/Q2 and whose AI1
  * reads the Octave's IF out 1; the Octave's RF1 / RF2 drive In 2 and Drive 1; Out 2 comes up through an RT
  * amplifier (flipped) into the Octave's RF1 in; a DC voltage source (+ / −) on pins 1, 2 of the RT breakout.
  * The new elements are dropped at arbitrary positions in the RT band, as after a drag from the palette.
  */
 export function rtEquipmentFixture(): Setup {
-  const { setup: s } = insertDcLooms(cooldown18, { looms: 1, pairs: 12 });
+  const { setup: s } = insertDcLooms(exampleSetup, { looms: 1, pairs: 12 });
   const conn = s.components.find((c) => c.type === 'dcbreakout' && c.stage === 'RT')!;
   const components: Instance[] = [
     ...s.components,

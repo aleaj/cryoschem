@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { copyFragment, fragmentOrigin, parseFragment, pasteFragment } from './clipboard';
 import { parseSetup, serializeSetup } from './serialize';
 import type { Setup } from './types';
 
-const s0 = cooldown18;
+const s0 = exampleSetup;
 /** Two elements joined by a wire, plus one wire leaving the pair. */
 function pick(s: Setup) {
   const w = s.connections.find((x) => x.from.component !== x.to.component)!;
@@ -50,7 +50,7 @@ describe('copy / paste of elements', () => {
     // the result is still a valid setup
     expect(() => parseSetup(serializeSetup(setup))).not.toThrow();
     // the original is untouched
-    expect(s0.components.length).toBe(cooldown18.components.length);
+    expect(s0.components.length).toBe(exampleSetup.components.length);
   });
 
   it('brings parts, cables and tags into another setup, keeps existing ones, drops unknown lines', () => {

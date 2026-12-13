@@ -7,7 +7,7 @@ import type { CablePart, Connection, Instance, Line, Setup } from '../model/type
 import { uniqueId } from './registry';
 
 const NODE = 44;          // height of every DC-loom element (and width of all but the breakout); positions are top-left corners
-const PITCH = 185;        // column pitch (as in the Cooldown 18 example), widened for wide breakouts
+const PITCH = 185;        // column pitch (as in the the example setup example), widened for wide breakouts
 const LABEL_ROOM = 130;   // text label right of a box (tidy reserves 120) plus a gap
 const BREAKOUT_GAP = 90;  // breakout below the last stage's anchor
 const FIRST_COL_X = 80;   // column centre used when the setup has no components

@@ -6,3 +6,8 @@ cryoschem.config.json
 CryoSchem.lnk
 datasheets/
 .claude/
+
+# Your own setup files stay local (the shipped example lives in src/examples/).
+setups/
+build/
+release/

@@ -1,7 +1,7 @@
 /**
  * "Tidy layout": a pure function Setup → Setup that changes only component positions and stage heights.
  *
- * Model of the result (after the hand-drawn Cooldown 18 sketch, docs/cooldown-18-sketch.jpg): one vertical
+ * Model of the result (after a hand-drawn lab-notebook wiring sketch): one vertical
  * column per signal line, rows on a common grid inside each stage band, two-port chains drawn as straight
  * vertical wires, and the branch network (circulators, couplers, switches, samples) hung below / between the
  * columns it connects, the way a physicist draws it. Heuristic (Sugiyama-style), not an optimum.

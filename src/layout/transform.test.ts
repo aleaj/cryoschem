@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { diffSetups } from '../model/diff';
 import { portsOf } from '../model/resolve';
 import { parseSetup, serializeSetup } from '../model/serialize';
@@ -142,7 +142,7 @@ describe('rotation and scale: editing, serialisation, diff', () => {
   });
 
   it('transformComponents acts on several elements, each about its own centre', () => {
-    const s = structuredClone(cooldown18);
+    const s = structuredClone(exampleSetup);
     const ids = new Set(['sw1', 'circ1']);
     const t = transformComponents(s, ids, { delta: 90 });
     for (const id of ids) expect(t.components.find((c) => c.id === id)!.rotation).toBe(90);
@@ -150,19 +150,19 @@ describe('rotation and scale: editing, serialisation, diff', () => {
     expect(transformComponents(s, new Set(), { delta: 90 })).toBe(s);
   });
 
-  it('serialisation omits defaults (Cooldown 18 file unchanged) and round-trips rotation / scale', () => {
-    const file = readFileSync(new URL('../../setups/cooldown-18.json', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    const zeroed = { ...cooldown18, components: cooldown18.components.map((c) => ({ ...c, rotation: 0 as const, scale: 1 })) };
-    expect(serializeSetup(zeroed)).toBe(serializeSetup(cooldown18));
-    expect(serializeSetup(cooldown18)).toBe(file);
-    const t = transformComponents(cooldown18, new Set(['sw1']), { delta: 270, scale: 1.5 });
+  it('serialisation omits defaults (the example setup file unchanged) and round-trips rotation / scale', () => {
+    const file = readFileSync(new URL('../examples/example.json', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const zeroed = { ...exampleSetup, components: exampleSetup.components.map((c) => ({ ...c, rotation: 0 as const, scale: 1 })) };
+    expect(serializeSetup(zeroed)).toBe(serializeSetup(exampleSetup));
+    expect(serializeSetup(exampleSetup)).toBe(file);
+    const t = transformComponents(exampleSetup, new Set(['sw1']), { delta: 270, scale: 1.5 });
     const back = parseSetup(serializeSetup(t)).components.find((c) => c.id === 'sw1')!;
     expect([back.rotation, back.scale]).toEqual([270, 1.5]);
   });
 
   it('rotation and scale are layout, not a hardware change', () => {
-    const t = transformComponents(cooldown18, new Set(['sw1', 'circ1']), { delta: 90, scale: 2 });
-    expect(diffSetups(cooldown18, t).components).toEqual({});
+    const t = transformComponents(exampleSetup, new Set(['sw1', 'circ1']), { delta: 90, scale: 2 });
+    expect(diffSetups(exampleSetup, t).components).toEqual({});
   });
 });
 
@@ -182,8 +182,8 @@ describe('rotation and scale: router and tidy', () => {
     expect(before.y).toBeGreaterThan(244);
   });
 
-  it('Cooldown 18 with rotated / scaled elements: wires end on the ports and avoid other boxes', () => {
-    let s = transformComponents(cooldown18, new Set(['sw1']), { delta: 90 });
+  it('the example setup with rotated / scaled elements: wires end on the ports and avoid other boxes', () => {
+    let s = transformComponents(exampleSetup, new Set(['sw1']), { delta: 90 });
     s = transformComponents(s, new Set(['circ1']), { delta: 180 });
     s = transformComponents(s, new Set(['out1-hemt']), { scale: 2 });
     const rep = routeWiresReport(s);
@@ -197,7 +197,7 @@ describe('rotation and scale: router and tidy', () => {
   });
 
   it('tidy with rotated and scaled elements: no overlapping boxes, transforms kept, wires out of other boxes', () => {
-    let s = transformComponents(cooldown18, new Set(['sw1']), { delta: 90 });
+    let s = transformComponents(exampleSetup, new Set(['sw1']), { delta: 90 });
     s = transformComponents(s, new Set(['circ1']), { delta: 270 });
     s = transformComponents(s, new Set(['out1-hemt']), { scale: 2 });
     const t = tidySetup(s);

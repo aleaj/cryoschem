@@ -4,7 +4,8 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/style.css';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { cooldown18 } from './examples/cooldown18';
+import { version as APP_VERSION } from '../package.json';
+import { exampleSetup } from './examples/example';
 import { ContextMenu, type MenuState } from './editor/ContextMenu';
 import { Logo } from './editor/Logo';
 import { DcLoomsButton } from './editor/DcLoomsButton';
@@ -57,7 +58,7 @@ function loadUi(): { minimap?: boolean } {
 function blankSetup(): Setup {
   return {
     schema: SETUP_SCHEMA, id: 'new-setup', name: 'New setup',
-    stages: cooldown18.stages.map((s) => ({ ...s, height: s.id === 'MXC' ? 400 : s.height })),
+    stages: exampleSetup.stages.map((s) => ({ ...s, height: s.id === 'MXC' ? 400 : s.height })),
     lines: [], components: [], connections: [], parts: [], cables: [], files: {},
   };
 }
@@ -68,7 +69,7 @@ async function loadInitial(): Promise<Setup> {
     const t = await loadAutosave();
     if (t) return parseSetup(t);
   } catch { /* storage unavailable or corrupt — fall back to example */ }
-  return cooldown18;
+  return exampleSetup;
 }
 
 /** Autosave is debounced: serialising a setup with embedded PDFs takes a few ms per MB. */
@@ -640,6 +641,13 @@ function Editor({ initial }: { initial: Setup }) {
   const fileOps = useRef({ saveFile, saveAsFile });
   fileOps.current = { saveFile, saveAsFile };
   const forgetFile = () => { setFile(undefined); setFileText(undefined); setConflict(null); setLive(null); };
+  // Unsaved work: a file with unsaved changes. (Without a file the setup lives in autosave, so closing loses nothing.)
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const liveRef = useRef({ dirty, update });
   liveRef.current = { dirty, update };
   useEffect(() => {
@@ -762,13 +770,13 @@ function Editor({ initial }: { initial: Setup }) {
     const port = ports.length > 1 ? `.${ports.find((p) => p.id === r.port)?.label ?? r.port}` : '';
     return `${c?.label || r.component}${port}`;
   }, [setup]);
-  const loadExample = () => { replace(cooldown18); setSelection(null); fitSoon(); forgetFile(); };
+  const loadExample = () => { replace(exampleSetup); setSelection(null); fitSoon(); forgetFile(); };
   return (
     <div className="app">
       <header className="toolbar">
         <div className="brand" title="CryoSchem — dilution-refrigerator wiring diagrams">
           <span className="brand-mark"><Logo size={20} /></span>
-          CryoSchem <span className="ver">prototype</span>
+          CryoSchem <span className="ver">v{APP_VERSION}</span>
         </div>
         <nav className="tgroup" aria-label="File">
           <button className="tbtn" onClick={() => { replace(blankSetup()); setSelection(null); setBaseline(null); fitSoon(); forgetFile(); }} title="New empty setup (Undo restores the current one)"><Icon name="new" />New</button>
@@ -777,7 +785,7 @@ function Editor({ initial }: { initial: Setup }) {
             title={file?.handle ? `Save to ${file.name} (Ctrl+S)` : canSaveToFile() ? 'Save the setup as a JSON file (Ctrl+S); asks for name and folder the first time' : 'Download the setup as JSON (Ctrl+S)'}>
             <Icon name="save" />Save</button>
           <button className="tbtn" onClick={() => void saveAsFile()} title="Save under a new name or in another folder (Ctrl+Shift+S)"><Icon name="save" />Save as…</button>
-          <button className="tbtn" onClick={loadExample} title="Load the Cooldown 18 example"><Icon name="example" />Example</button>
+          <button className="tbtn" onClick={loadExample} title="Load the example setup"><Icon name="example" />Example</button>
           <button className="tbtn" onClick={() => setFolderOpen(true)} title="Where attached PDFs (datasheets) are stored on this PC; can be changed"><Icon name="open" />Datasheets…</button>
         </nav>
         <nav className="tgroup" aria-label="Edit">
@@ -856,7 +864,7 @@ function Editor({ initial }: { initial: Setup }) {
               <div className="empty-title">Empty setup</div>
               <div>Drag components from the palette onto a temperature stage,<br />then connect their ports by dragging from one port to another.</div>
               <div className="empty-actions">
-                <button className="tbtn" onClick={loadExample}><Icon name="example" />Load the Cooldown 18 example</button>
+                <button className="tbtn" onClick={loadExample}><Icon name="example" />Load the example setup</button>
               </div>
             </div>
           )}

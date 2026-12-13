@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { nodeBox, nodeHeight, nodeWidth, portLabelLayout, portPosition } from '../layout/geometry';
 import { validateCustomType } from '../library/registry';
 import { insertDcLooms } from '../library/templates';
@@ -13,7 +13,7 @@ import type { CustomTypeDef, Instance, Setup } from './types';
 
 const inst = (id: string, type: string, extra: Partial<Instance> = {}): Instance =>
   ({ id, type, stage: 'MXC', position: { x: 0, y: 0 }, ...extra });
-const withComps = (...cs: Instance[]): Setup => ({ ...structuredClone(cooldown18), components: [...cooldown18.components, ...cs] });
+const withComps = (...cs: Instance[]): Setup => ({ ...structuredClone(exampleSetup), components: [...exampleSetup.components, ...cs] });
 
 describe('port names (Instance.portLabels)', () => {
   it('portsOf applies instance names over type labels; ids, sides and kinds stay', () => {
@@ -24,8 +24,8 @@ describe('port names (Instance.portLabels)', () => {
     expect(ports.find((p) => p.id === 'in')!.label).toBe('from HEMT');
     expect(ports.find((p) => p.id === 'cpl')!.label).toBe('cpl'); // blank name: type label stays
     expect(ports.find((p) => p.id === 'iso')!.label).toBe('iso');
-    const gkp = { ...s.components.find((c) => c.id === 'gkp')!, portLabels: { '1': ' storage ' } };
-    expect(portsOf(gkp, s)).toEqual([{ id: '1', side: 'top', offset: 0.5, label: 'storage' }]);
+    const smp = { ...s.components.find((c) => c.id === 'sample')!, portLabels: { '1': ' storage ' } };
+    expect(portsOf(smp, s)).toEqual([{ id: '1', side: 'top', offset: 0.5, label: 'storage' }]);
   });
 
   it('custom type labels are overridden by instance names', () => {
@@ -168,7 +168,7 @@ describe('DC pins and wire kinds', () => {
   });
 
   it('wireStyle: loom → bus, breakout pin → coil terminal → thin pair style, RF → coax', () => {
-    const { setup: looms } = insertDcLooms(cooldown18);
+    const { setup: looms } = insertDcLooms(exampleSetup);
     const coil = inst('coil', 'dccoil', { params: { purpose: 'flux bias' } });
     const s: Setup = {
       ...looms, components: [...looms.components, coil],
@@ -181,7 +181,7 @@ describe('DC pins and wire kinds', () => {
     // even with a twisted-pair cable assigned, a pin port wins
     const withCable = { ...s.connections.find((w) => w.id === 'w-pin')!, cable: { part: loom.cable!.part } };
     expect(wireStyle(withCable, s).kind).toBe('pair');
-    expect(wireStyle(cooldown18.connections[0], s)).toEqual({ kind: 'coax', bus: false });
+    expect(wireStyle(exampleSetup.connections[0], s)).toEqual({ kind: 'coax', bus: false });
   });
 
   it('custom types: kinds are validated; a DC-wiring custom type without kinds still draws as a bus', () => {

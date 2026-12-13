@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import type { Setup } from './types';
 import { validateSetup } from './validate';
 
@@ -7,22 +7,22 @@ const errors = (s: Setup) => validateSetup(s).filter((p) => p.level === 'error')
 
 describe('validateSetup', () => {
   it('finds nothing wrong in the example', () => {
-    expect(validateSetup(cooldown18)).toEqual([]);
+    expect(validateSetup(exampleSetup)).toEqual([]);
   });
 
   it('reports broken references and wires', () => {
-    const c0 = cooldown18.components[0];
-    const w0 = cooldown18.connections[0];
+    const c0 = exampleSetup.components[0];
+    const w0 = exampleSetup.connections[0];
     const s: Setup = {
-      ...cooldown18,
+      ...exampleSetup,
       components: [
-        ...cooldown18.components,
+        ...exampleSetup.components,
         { ...c0, id: c0.id },                                       // duplicate id
         { id: 'x1', type: 'nope', stage: 'RT', position: { x: 0, y: 0 } },
         { id: 'x2', type: 'attenuator', stage: 'Mars', position: { x: 2000, y: 0 }, part: 'no-part', line: 'no-line' },
       ],
       connections: [
-        ...cooldown18.connections,
+        ...exampleSetup.connections,
         { ...w0, id: 'w-bad', to: { component: w0.to.component, port: '99' } },
         { id: 'w-ghost', from: { component: 'ghost', port: '1' }, to: { component: c0.id, port: '1' } },
       ],
@@ -38,8 +38,8 @@ describe('validateSetup', () => {
   });
 
   it('warns about a wrong stage and overlapping elements', () => {
-    const c0 = cooldown18.components.find((c) => c.stage === 'RT')!;
-    const s: Setup = { ...cooldown18, components: [...cooldown18.components, { ...c0, id: 'copy', stage: 'MXC' }] };
+    const c0 = exampleSetup.components.find((c) => c.stage === 'RT')!;
+    const s: Setup = { ...exampleSetup, components: [...exampleSetup.components, { ...c0, id: 'copy', stage: 'MXC' }] };
     const w = validateSetup(s).filter((p) => p.level === 'warning').map((p) => p.message).join('\n');
     expect(w).toMatch(/stage is "MXC" but it is drawn in "RT"/);
     expect(w).toMatch(/overlaps element/);

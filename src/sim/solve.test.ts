@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import type { Connection, Instance, Setup } from '../model/types';
 import { CABLE_MODELS, CATALOG_F_GHZ, catalogLossDbPerM, cableModelById } from './cables';
 import { abs, type Complex, dB } from './complex';
@@ -16,7 +16,7 @@ const close = (a: Complex, b: Complex) => expect(abs({ re: a.re - b.re, im: a.im
 /** Minimal setup: elements in given stages, wired in a chain via port pairs. */
 function chain(elems: (Partial<Instance> & { id: string; type: string; stage: string })[], wires: [string, string, string, string][]): Setup {
   return {
-    ...cooldown18, components: elems.map((e, i) => ({ position: { x: 0, y: i * 60 }, ...e })) as Instance[],
+    ...exampleSetup, components: elems.map((e, i) => ({ position: { x: 0, y: i * 60 }, ...e })) as Instance[],
     connections: wires.map(([a, pa, b, pb]): Connection => ({ id: `w-${a}.${pa}-${b}.${pb}`, from: { component: a, port: pa }, to: { component: b, port: pb } })),
     parts: [], cables: [],
   };
@@ -41,9 +41,9 @@ describe('block algebra', () => {
   });
 });
 
-describe('S-parameters of the Cooldown 18 example', () => {
+describe('S-parameters of the the example setup example', () => {
   it('In 1, RT port → Eccosorb output: sum of the attenuators and connectors', async () => {
-    const net = buildNetwork(cooldown18, { component: 'in1-rt', port: 'rt' }, { component: 'in1-ecco', port: '2' });
+    const net = buildNetwork(exampleSetup, { component: 'in1-rt', port: 'rt' }, { component: 'in1-ecco', port: '2' });
     const s = solveAt(net, 1e9);
     // 20 + 10 + 30 dB attenuators, 0.1 dB Eccosorb, 5 wires × 0.1 dB, 5 passive elements × 0.044 dB (−20 dB RL; the
     // low-pass is 0 dB in band). The phase-averaged power equals this; the zero-length solution adds the in-phase
@@ -81,7 +81,7 @@ describe('S-parameters of the Cooldown 18 example', () => {
   });
 
   it('ripple band contains the nominal curve; a cable length gives a known phase', async () => {
-    const net = buildNetwork(cooldown18, { component: 'in1-rt', port: 'rt' }, { component: 'in1-ecco', port: '2' });
+    const net = buildNetwork(exampleSetup, { component: 'in1-rt', port: 'rt' }, { component: 'in1-ecco', port: '2' });
     const f = linGrid(1e9, 2e9, 5);
     const r = await sweep(net, f, 16);
     expect(r.band).toBeDefined();
@@ -123,7 +123,7 @@ describe('S-parameters of the Cooldown 18 example', () => {
   });
 
   it('a picked port with a wire is measured on the side that joins start and end (RT terminals act as connectors)', async () => {
-    const at = (a: string, pa: string, b: string, pb: string) => solveAt(buildNetwork(cooldown18, { component: a, port: pa }, { component: b, port: pb }), 1e9);
+    const at = (a: string, pa: string, b: string, pb: string) => solveAt(buildNetwork(exampleSetup, { component: a, port: pa }, { component: b, port: pb }), 1e9);
     // In 1 RT port → input of the 4 K attenuator: just the terminal and one wire (0 dB nominal), not cut off.
     expect(dB(at('in1-rt', 'rt', 'in1-a4k', '1')[1][0])).toBeGreaterThan(-0.3);
     // The terminal's wired bottom port as start: looks down the line; to the 4 K attenuator output = −20 dB.
@@ -133,7 +133,7 @@ describe('S-parameters of the Cooldown 18 example', () => {
     // A circulator port wired onward, measured from the line above: the circulator side. 60 dB of attenuators; also at
     // 1 GHz, outside the circulator band, where the circulator must stay passive.
     for (const f of [1e9, 6e9]) {
-      const r = solveAt(buildNetwork(cooldown18, { component: 'in1-rt', port: 'rt' }, { component: 'circ1', port: '2' }), f);
+      const r = solveAt(buildNetwork(exampleSetup, { component: 'in1-rt', port: 'rt' }, { component: 'circ1', port: '2' }), f);
       // In-phase reflections (0 length) can add ≈ +0.09 dB per joint above the plain sum of the losses.
       expect(dB(r[1][0])).toBeLessThan(-59);
       expect(dB(r[1][0])).toBeGreaterThan(-62);
@@ -247,7 +247,7 @@ describe('generic models are passive', () => {
       ['bandpass', { fMinGHz: 4, fMaxGHz: 8 }], ['attenuator', { attenuationDb: 10 }], ['eccosorb', {}], ['terminal', {}],
     ];
     for (const [type, params] of types) {
-      const m = elementModel({ id: 'x', type, stage: 'MXC', position: { x: 0, y: 0 }, params } as Instance, cooldown18)!;
+      const m = elementModel({ id: 'x', type, stage: 'MXC', position: { x: 0, y: 0 }, params } as Instance, exampleSetup)!;
       expect(m, type).toBeDefined();
       for (const f of [0.1e9, 1e9, 3e9, 6e9, 10e9, 20e9]) {
         const S = m.at(f);

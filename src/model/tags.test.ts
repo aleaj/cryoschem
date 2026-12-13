@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { diffSetups } from './diff';
 import { parseSetup, serializeSetup } from './serialize';
 import {
   allTagged, assignTag, createTag, deleteTag, recolourTag, renameTag, tagColor, tagCount, tagProblem, tagsOf, toggleTag, unassignTag, usedTags,
 } from './tags';
 
-const [c1, c2, c3] = cooldown18.components;
-const w1 = cooldown18.connections[0];
-const base = () => structuredClone(cooldown18);
+const [c1, c2, c3] = exampleSetup.components;
+const w1 = exampleSetup.connections[0];
+const base = () => structuredClone(exampleSetup);
 
 describe('tags', () => {
-  it('cooldown18 stays byte-identical (no tags fields)', () => {
-    expect(serializeSetup(cooldown18)).toBe(readFileSync(new URL('../../setups/cooldown-18.json', import.meta.url), 'utf8'));
+  it('exampleSetup stays byte-identical (no tags fields)', () => {
+    expect(serializeSetup(exampleSetup)).toBe(readFileSync(new URL('../examples/example.json', import.meta.url), 'utf8'));
   });
 
   it('create: unique ids and names, normalised colour, sorted by name, validation', () => {
@@ -26,7 +26,7 @@ describe('tags', () => {
     expect(() => createTag(b.setup, 'ALEJANDRO', '#e69f00')).toThrow(/already/);
     expect(() => createTag(b.setup, '  ', '#e69f00')).toThrow(/empty/);
     expect(() => createTag(b.setup, 'X', 'red')).toThrow(/colour/);
-    expect(cooldown18.tags).toBeUndefined(); // input not mutated
+    expect(exampleSetup.tags).toBeUndefined(); // input not mutated
   });
 
   it('assign / unassign / toggle on elements and wires, many-to-many, sorted ids', () => {
@@ -73,7 +73,7 @@ describe('tags', () => {
     expect(d.connections.find((c) => c.id === w1.id)!.tags).toBeUndefined();
     const none = deleteTag(d, b.id);
     expect(none.tags).toBeUndefined();
-    expect(serializeSetup(none)).toBe(serializeSetup(cooldown18));
+    expect(serializeSetup(none)).toBe(serializeSetup(exampleSetup));
   });
 
   it('serialisation: sorted, omitted when empty, round-trips', () => {
@@ -86,13 +86,13 @@ describe('tags', () => {
     expect(back.tags!.map((t) => t.name)).toEqual(['A', 'B']);
     expect(back.components.find((c) => c.id === c1.id)!.tags).toEqual([a.id, b.id].sort());
     expect(serializeSetup(back)).toBe(json);
-    expect(serializeSetup({ ...s2, tags: [], components: s2.components.map((c) => ({ ...c, tags: [] })) })).toBe(serializeSetup(cooldown18));
+    expect(serializeSetup({ ...s2, tags: [], components: s2.components.map((c) => ({ ...c, tags: [] })) })).toBe(serializeSetup(exampleSetup));
   });
 
   it('is not a hardware change in the diff', () => {
     const a = createTag(base(), 'Alejandro', '#e69f00');
     const s = assignTag(a.setup, a.id, { components: new Set([c1.id, c2.id]), connections: new Set([w1.id]) });
-    const d = diffSetups(cooldown18, s);
+    const d = diffSetups(exampleSetup, s);
     expect(d.components).toEqual({});
     expect(d.connections).toEqual({});
   });

@@ -32,7 +32,7 @@ Live reload needs the File System Access API (Edge, Chrome). In Firefox/Safari, 
 
 ```jsonc
 {
-  "schema": "cryoschem/setup@1", "id": "cooldown-18", "name": "Cooldown 18",
+  "schema": "cryoschem/setup@1", "id": "example", "name": "Example setup",
   "stages": [ { "id": "RT", "label": "RT", "temperature": "300 K", "height": 110 }, … ],   // top to bottom
   "lines": [ { "id": "in1", "label": "In 1", "role": "input" }, … ],                       // input|output|drive|flux|pump|dc|other
   "components": [

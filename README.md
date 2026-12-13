@@ -1,13 +1,22 @@
 # <img src="docs/logo.svg" width="36" alt="" align="top"> CryoSchem
 
+[![CI](https://github.com/aleaj/cryoschem/actions/workflows/ci.yml/badge.svg)](https://github.com/aleaj/cryoschem/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
 A drag-and-drop editor for **dilution-refrigerator wiring diagrams**: RF/microwave and DC lines from room temperature
 through 50 K, 4 K, Still and CP to the mixing chamber. Each element can be generic ("20 dB attenuator"), a specific
 catalogue part (with datasheet) or one physical unit (serial number, measured S-parameters). The diagram exports as a
 lab wall sheet (A4/A3) or as a journal figure (SVG and vector PDF).
 
-It runs locally in the browser; no account, no cloud. Status: **prototype** — see [docs/ROADMAP.md](docs/ROADMAP.md).
+It runs on your computer in any browser; no account, no cloud. **[Try the web demo](https://aleaj.github.io/cryoschem/)**
+or **[download the app](https://github.com/aleaj/cryoschem/releases/latest)** (Windows, macOS, Linux; no install).
 
-![Editor with the Cooldown 18 example: palette, stage bands, tagged lines and the inspector](docs/screenshots/editor.png)
+![Editor with the example setup: palette, stage bands, tagged lines and the inspector](docs/screenshots/editor.png)
+
+**Editing a setup** (20 s): drag parts from the palette onto the stages, wire port to port, set values in the inspector,
+export a sheet.
+
+![Animation: drop a line terminal and two attenuators, wire them, set 10 dB, open the export](docs/screenshots/edit-setup.gif)
 
 **Why another tool?** We did not find an open-source tool that combines fridge-stage wiring diagrams, per-component
 catalogue data and datasheets, and measured S-parameters. Qucs-S has Touchstone blocks but a circuit-style schematic with
@@ -16,6 +25,7 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
 ## Contents
 - [Features](#features)
 - [Quick start](#quick-start)
+- [Known limitations](#known-limitations)
 - [Using the editor](#using-the-editor)
 - [Export](#export)
 - [Datasheets (PDF attachments)](#datasheets-pdf-attachments)
@@ -57,27 +67,43 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
   of an output chain (Friis, from the amplifiers' noise temperature or added photons). Plots can be zoomed and copied.
   All assumptions: [docs/SIMULATION.md](docs/SIMULATION.md).
 - **`npm run check`** validates a setup file (types, ports, wires, stages) and lists the component types.
-- **Double-click starters** for Windows, macOS and Linux (macOS/Linux not tested yet); needs Node.js, which can be
-  installed without admin rights.
+- **Standalone app** for Windows, macOS and Linux: one file, nothing to install, opens in your browser.
 
 | Right-click: tags | Room-temperature instruments and DC looms |
 |---|---|
 | ![Right-click menu with tags](docs/screenshots/context-menu.png) | ![RT instruments, OPX+/Octave, VNA and DC looms above the fridge](docs/screenshots/rt-instruments.png) |
 
 ## Quick start
+**Try it:** open the [web demo](https://aleaj.github.io/cryoschem/). Everything works except attaching PDFs; your work
+is kept in that browser (use **Save** to keep a file).
+
+**Use it:** download the app for your system from the [latest release](https://github.com/aleaj/cryoschem/releases/latest)
+and start it. It opens CryoSchem in your default browser; close its window to stop it.
+
+| System | File | First start |
+|---|---|---|
+| Windows | `cryoschem-windows-x64.exe` | SmartScreen may warn about an unknown publisher: **More info → Run anyway**. |
+| macOS (Apple Silicon / Intel) | `cryoschem-macos-arm64.zip` / `cryoschem-macos-x64.zip` | Unzip and double-click. The file is not notarised by Apple, so macOS blocks the first start: allow it under System Settings → Privacy & Security → **Open Anyway**, or in Terminal run `xattr -d com.apple.quarantine cryoschem-macos-*`. |
+| Linux | `cryoschem-linux-x64.tar.gz` / `-arm64` | `tar xzf` it, then run `./cryoschem-linux-x64`. |
+
+Then click **Example** in the toolbar to load the example setup, or start from **New**.
+
+- **Where your PDFs go**: in `Documents/CryoSchem/datasheets` (`~/CryoSchem` without a Documents folder). To keep
+  everything next to the app instead (e.g. on a USB stick or a lab drive), create a folder `datasheets` beside it. The
+  folder can be changed in the app (**Datasheets…**).
+- Options: `--port 5190`, `--no-open`, `--datasheets <folder>`, `--version`. The app listens on 127.0.0.1 only
+  (this computer).
+- **Single HTML file**: `cryoschem-web.html` in the release is the web demo as one file, for offline use without the
+  app (no PDF attachments).
+
+**From source** (for development, or to run the latest code):
 1. Install **Node.js LTS** once (https://nodejs.org/, version 22.12 or newer).
-2. Get the code: `git clone <this repository>` (or download the ZIP from GitHub and unpack it).
-3. Double-click the starter in the project folder:
-   - Windows: `start-cryoschem.bat`
-   - macOS: `start-cryoschem.command`
-   - Linux: `start-cryoschem.sh`
+2. `git clone https://github.com/aleaj/cryoschem.git` (or download the ZIP from GitHub and unpack it).
+3. Double-click the starter in the project folder: `start-cryoschem.bat` (Windows), `start-cryoschem.command` (macOS),
+   `start-cryoschem.sh` (Linux). The first start runs `npm install` (needs internet) and builds the app. Without the
+   starter: `npm install`, then `npm run serve` (same options as the app).
 
-   The first start runs `npm install` (needs internet) and builds the app; later starts take a few seconds. The browser
-   opens at `http://127.0.0.1:PORT`; close the console window to stop.
-4. Click **Example** in the toolbar to load the Cooldown 18 example, or start from **New**.
-
-Notes:
-- Without the starter: `npm install`, then `npm run serve` (options: `--port 5190`, `--no-open`, `--datasheets <folder>`).
+Notes on the source route:
 - Node.js without admin rights: on Windows, download the **Windows .zip** (not the .msi installer) from nodejs.org,
   unpack it into a folder of your own (e.g. `%LOCALAPPDATA%\nodejs`) and add that folder to your user PATH (search
   "Edit environment variables for your account"). On macOS/Linux, [nvm](https://github.com/nvm-sh/nvm) installs Node.js
@@ -85,7 +111,18 @@ Notes:
 - On macOS/Linux the starters must be executable (`chmod +x start-cryoschem.*`) if a ZIP lost the permission.
 - On Windows each start also (re)creates a `CryoSchem` shortcut with the logo icon next to the starter (a `.bat` file
   cannot carry its own icon). Double-click `create-desktop-shortcut.bat` to put one on the desktop.
-- The app serves only on 127.0.0.1 (this computer).
+- From source, PDFs go to `./datasheets` in the project folder by default.
+
+## Known limitations
+- **Simulation is experimental.** Generic models are crude placeholders; the solver is checked by unit tests but not
+  yet against an independent tool (e.g. scikit-rf). See [docs/SIMULATION.md](docs/SIMULATION.md).
+- Touchstone **v1** (`.sNp`) only; v2 files are not read.
+- Some features need **Chrome or Edge**: saving back to the opened file and live reload (other browsers download
+  the file instead). Copying plots and the diagram as images to the clipboard may not work in every browser.
+- Every release is tested automatically on Windows x64, macOS arm64 and Linux x64 (start, serve the app, store and read
+  back a PDF). The macOS Intel and Linux arm64 builds are not tested. macOS and Linux have seen little real use yet;
+  please report problems.
+- The app files are not code-signed, hence the first-start warnings above.
 
 ## Using the editor
 - **Add**: drag a component from the palette (left) onto a stage band. Search the palette by name.
@@ -173,10 +210,11 @@ datasheets/
   parts/<part-id>/<file>.pdf    datasheet of a catalogue model (shared by all units of that part)
   units/<unit-id>/<file>.pdf    document of one physical unit (e.g. a calibration report)
 ```
-- **Where the folder is**: `./datasheets` in the project by default. Change it with **Datasheets…** in the toolbar,
+- **Where the folder is**: `Documents/CryoSchem/datasheets` for the app (or `datasheets` next to it, if that exists),
+  `./datasheets` in the project when run from source. Change it with **Datasheets…** in the toolbar,
   e.g. a shared lab drive `\\server\lab\datasheets` or `D:\lab\datasheets`. The choice is saved in
   `cryoschem.config.json` (local, not in git; see `cryoschem.config.example.json`). The environment variable
-  `CRYOSCHEM_DATASHEETS` or `npm run serve -- --datasheets <folder>` overrides it. Existing files are not moved when the
+  `CRYOSCHEM_DATASHEETS` or `--datasheets <folder>` overrides it. Existing files are not moved when the
   folder changes.
 - Because the setup stores relative paths, colleagues can keep the folder in a different place.
 - File names are sanitised; a different file with an existing name gets a suffix (`name (2).pdf`); the same file
@@ -197,8 +235,7 @@ datasheets/
 - Attached Touchstone (`.sNp`) files are currently embedded in the JSON; PDFs are not (see above).
 - **Set baseline** highlights every change made afterwards; **Compare…** diffs against a saved setup file. Layout-only
   changes (moves, tidy, rotation, tags) are not counted as hardware changes.
-- `setups/cooldown-18.json` is the example, transcribed from a lab-notebook sketch
-  ([docs/cooldown-18-sketch.jpg](docs/cooldown-18-sketch.jpg)). Items marked `[sketch?]` are uncertain readings.
+- `src/examples/example.json` is the example setup: an illustrative fridge with generic placeholder parts.
 
 ## Editing with an agent
 Setup files can be edited by an AI agent (e.g. Claude Code started in this folder) while you watch the diagram change:
@@ -228,7 +265,9 @@ npm run typecheck
 npm run build        # dist/
 npm run build:single # one self-contained HTML file (no datasheet attachments)
 npm run serve        # build if stale, serve dist/ on 127.0.0.1 with the datasheets store
-npm run example      # regenerate setups/cooldown-18.json
+npm run build:app    # standalone executable for this machine (-- all: every OS), via Bun; see scripts/build-app.ts
+npm run notices      # regenerate THIRD-PARTY-NOTICES.md from a production build
+npm run example      # regenerate src/examples/example.json
 ```
 Stack: Vite, React 18, TypeScript, [@xyflow/react](https://reactflow.dev) v13, jsPDF + svg2pdf.js for the PDF.
 
@@ -243,11 +282,17 @@ Project layout:
 | `src/symbols/` | SVG symbols (shared by canvas and export); sanitiser for user SVG |
 | `src/sim/` | Complex math, Touchstone v1 parser, generic models, cable data, N-port solver, line temperature (see docs/SIMULATION.md) |
 | `src/editor/` | React Flow canvas, palette, inspector, dialogs |
-| `server/` | Local datasheets store (Vite plugin and plain Node) |
-| `scripts/` | `serve`, `check` (setup validation for agents), Node version check, console banner |
-| `docs/` | Roadmap, logo, screenshots, example sketch |
+| `server/` | Local server: datasheets store (Vite plugin and plain Node), static server, standalone app entry |
+| `scripts/` | `serve`, `check` (setup validation for agents), `build-app` + `smoke-app` (standalone app), `notices`, console banner |
+| `docs/` | Roadmap, simulation notes, agent guide, logo, screenshots |
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for planned work (S-parameter cascade along a path, more export options).
+See [docs/ROADMAP.md](docs/ROADMAP.md) for planned work. Changes per version: [CHANGELOG.md](CHANGELOG.md).
+
+Releases: push a tag `vX.Y.Z`; the Release workflow builds the executables for every OS, smoke-tests them on Windows,
+macOS and Linux runners and attaches them to a **draft** release, which is published by hand.
 
 ## Licence
-Not chosen yet. Until a licence is added, all rights are reserved by the author.
+[MIT](LICENSE) © 2026 Alejandro Andrés Juanes. The app bundles open-source packages and the Arimo font (SIL Open Font
+License 1.1) for PDF export; their licences are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+If you use CryoSchem for a publication, please cite it (see [CITATION.cff](CITATION.cff) or "Cite this repository" on GitHub).

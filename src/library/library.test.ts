@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { effectiveParams, orphanedConnections, portsOf, stageTop, summary, wireStyle } from '../model/resolve';
 import { serializeSetup } from '../model/serialize';
 import type { CablePart, CustomTypeDef, Instance, Part, Setup } from '../model/types';
@@ -26,7 +26,7 @@ const lna: CustomTypeDef = {
   summary: '{gainDb} dB',
 };
 
-const withLna = (): Setup => upsertCustomType(structuredClone(cooldown18), lna);
+const withLna = (): Setup => upsertCustomType(structuredClone(exampleSetup), lna);
 const inst = (id: string, type: string, extra: Partial<Instance> = {}): Instance =>
   ({ id, type, stage: 'MXC', position: { x: 0, y: 0 }, ...extra });
 
@@ -60,7 +60,7 @@ describe('registry', () => {
   });
 
   it('unknown type: no crash, no ports, summary shows the id', () => {
-    const s = structuredClone(cooldown18);
+    const s = structuredClone(exampleSetup);
     const i = inst('ghost', 'deleted-type', { params: { a: 1 } });
     s.components.push(i);
     s.connections.push({ id: 'w-ghost', from: { component: 'ghost', port: '1' }, to: { component: 'sw1', port: '1' } });
@@ -72,7 +72,7 @@ describe('registry', () => {
   });
 
   it('DC wiring summaries', () => {
-    const s = structuredClone(cooldown18);
+    const s = structuredClone(exampleSetup);
     expect(summary(inst('a', 'dcconnector'), s)).toBe('12 pairs');
     expect(summary(inst('b', 'thermalanchor', { params: { pairs: 24 } }), s)).toBe('24 pairs');
     expect(summary(inst('c', 'dcfilter'), s)).toBe('RC · 12 pairs');
@@ -82,7 +82,7 @@ describe('registry', () => {
 
 describe('validateCustomType', () => {
   it('accepts a valid definition', () => {
-    expect(validateCustomType(lna, cooldown18)).toEqual([]);
+    expect(validateCustomType(lna, exampleSetup)).toEqual([]);
   });
   const cases: [string, Partial<CustomTypeDef>, RegExp][] = [
     ['empty id', { id: '' }, /id is empty/],
@@ -100,7 +100,7 @@ describe('validateCustomType', () => {
   ];
   for (const [name, patch, re] of cases) {
     it(name, () => {
-      const errs = validateCustomType({ ...lna, ...patch } as CustomTypeDef, cooldown18);
+      const errs = validateCustomType({ ...lna, ...patch } as CustomTypeDef, exampleSetup);
       expect(errs.join('\n')).toMatch(re);
     });
   }
@@ -134,7 +134,7 @@ describe('upsert / remove custom types', () => {
     const free = withLna();
     const after = removeCustomType(free, 'cryo-lna');
     expect(after.customTypes).toBeUndefined();
-    expect(serializeSetup(after)).toBe(serializeSetup(cooldown18));
+    expect(serializeSetup(after)).toBe(serializeSetup(exampleSetup));
   });
 });
 
@@ -159,7 +159,7 @@ describe('component library', () => {
     s.cables.push(cable);
     const fromFile = parseComponentLibrary(serializeSetup(s));
     expect(fromFile.types.map((t) => t.id)).toEqual(['cryo-lna']);
-    expect(fromFile.parts).toHaveLength(cooldown18.parts.length + 1);
+    expect(fromFile.parts).toHaveLength(exampleSetup.parts.length + 1);
     const fromSetup = libraryFromSetup(s);
     expect(fromSetup.parts.map((p) => p.id)).toEqual(['lna-a']); // only parts of custom types
     expect(fromSetup.cables.map((c) => c.id)).toEqual(['tp12']);
@@ -199,25 +199,25 @@ describe('component library', () => {
     expect(r1.setup.parts.some((p) => p.id === 'lna-a-2')).toBe(false); // pure
 
     // a library type with a built-in id is renamed too
-    const r3 = mergeLibrary(cooldown18, { ...lib, types: [{ ...lna, id: 'hemt' }], parts: [{ ...part, type: 'hemt' }], cables: [] });
+    const r3 = mergeLibrary(exampleSetup, { ...lib, types: [{ ...lna, id: 'hemt' }], parts: [{ ...part, type: 'hemt' }], cables: [] });
     expect(r3.renamed['type:hemt']).toBe('hemt-2');
     expect(r3.setup.parts.find((p) => p.id === 'lna-a')!.type).toBe('hemt-2');
 
     // invalid type → throws
-    expect(() => mergeLibrary(cooldown18, { ...lib, types: [{ ...lna, flow: ['in', 'x'] }] })).toThrow(/Cannot import type/);
+    expect(() => mergeLibrary(exampleSetup, { ...lib, types: [{ ...lna, flow: ['in', 'x'] }] })).toThrow(/Cannot import type/);
   });
 });
 
 describe('DC looms', () => {
   it('insertDcLooms adds 2 × 12-pair looms through every stage', () => {
-    const { setup: s, added } = insertDcLooms(cooldown18);
-    const n = cooldown18.stages.length;
+    const { setup: s, added } = insertDcLooms(exampleSetup);
+    const n = exampleSetup.stages.length;
     expect(added).toHaveLength(2 * (1 + (n - 1) + 1));
-    expect(s.components.length).toBe(cooldown18.components.length + added.length);
-    expect(s.connections.length).toBe(cooldown18.connections.length + 2 * n);
+    expect(s.components.length).toBe(exampleSetup.components.length + added.length);
+    expect(s.connections.length).toBe(exampleSetup.connections.length + 2 * n);
     expect(added.slice(0, n + 1)).toEqual(['dc1-rt', 'dc1-50k', 'dc1-4k', 'dc1-still', 'dc1-cp', 'dc1-mxc', 'dc1-breakout']);
 
-    const newLines = s.lines.slice(cooldown18.lines.length);
+    const newLines = s.lines.slice(exampleSetup.lines.length);
     expect(newLines).toEqual([{ id: 'dc1', label: 'DC 1', role: 'dc' }, { id: 'dc2', label: 'DC 2', role: 'dc' }]);
 
     expect(orphanedConnections(s)).toEqual([]);
@@ -226,9 +226,9 @@ describe('DC looms', () => {
     const loomConns = s.connections.filter((c) => c.cable?.part === 'twisted-pair-12');
     expect(loomConns).toHaveLength(2 * n);
     for (const c of loomConns) expect(wireStyle(c, s)).toEqual({ kind: 'bus', bus: true, pairs: 12 });
-    expect(wireStyle(cooldown18.connections[0], s)).toEqual({ kind: 'coax', bus: false });
+    expect(wireStyle(exampleSetup.connections[0], s)).toEqual({ kind: 'coax', bus: false });
 
-    const maxX = Math.max(...cooldown18.components.map((c) => c.position.x));
+    const maxX = Math.max(...exampleSetup.components.map((c) => c.position.x));
     for (const id of added) {
       const c = s.components.find((x) => x.id === id)!;
       const st = s.stages.find((x) => x.id === c.stage)!;
@@ -250,8 +250,8 @@ describe('DC looms', () => {
     // plus its label clears the next column: 300 + 130 → 430; 2 pairs: 60 + 130 → 190.
     const dx = (t: Setup, a: string, b: string) => t.components.find((c) => c.id === b)!.position.x - t.components.find((c) => c.id === a)!.position.x;
     expect(dx(s, 'dc1-rt', 'dc2-rt')).toBe(430);
-    expect(dx(insertDcLooms(cooldown18, { pairs: 2 }).setup, 'dc1-rt', 'dc2-rt')).toBe(190);
-    expect(dx(insertDcLooms(cooldown18, { pairs: 1 }).setup, 'dc1-rt', 'dc2-rt')).toBe(185);
+    expect(dx(insertDcLooms(exampleSetup, { pairs: 2 }).setup, 'dc1-rt', 'dc2-rt')).toBe(190);
+    expect(dx(insertDcLooms(exampleSetup, { pairs: 1 }).setup, 'dc1-rt', 'dc2-rt')).toBe(185);
     // every loom element is centred on its column axis: the loom ports line up vertically
     for (const id of added) {
       const c = s.components.find((x) => x.id === id)!;
@@ -261,7 +261,7 @@ describe('DC looms', () => {
   });
 
   it('second insertion reuses the cable and picks fresh labels / ids; other pair counts get their own cable', () => {
-    const a = insertDcLooms(cooldown18).setup;
+    const a = insertDcLooms(exampleSetup).setup;
     const b = insertDcLooms(a, { looms: 1 });
     expect(b.added).toEqual(['dc3-rt', 'dc3-50k', 'dc3-4k', 'dc3-still', 'dc3-cp', 'dc3-mxc', 'dc3-breakout']);
     expect(b.setup.cables.filter((c) => c.kind === 'twisted-pair')).toHaveLength(1);
@@ -273,7 +273,7 @@ describe('DC looms', () => {
   });
 
   it('wireStyle falls back to the endpoint pairs param when the cable has none', () => {
-    const s = structuredClone(cooldown18);
+    const s = structuredClone(exampleSetup);
     s.components.push(inst('f', 'dcfilter', { params: { pairs: 6 } }), inst('t', 'termination'));
     const w = { id: 'w', from: { component: 'f', port: 'b' }, to: { component: 't', port: 'p' } };
     expect(wireStyle(w, s)).toEqual({ kind: 'bus', bus: true, pairs: 6 });

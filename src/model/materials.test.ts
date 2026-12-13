@@ -1,22 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { renderSetupSvg } from '../render/exportSvg';
 import { diffSetups } from './diff';
 import { cableColor, materialColor, materialKey, setMaterialColor, usedMaterials } from './materials';
 import { parseSetup, serializeSetup } from './serialize';
 import type { Setup } from './types';
 
-/** Cooldown 18 with two cable types (NbTi/NbTi, SS/SS) on its first two wires. */
+/** the example setup with two cable types (NbTi/NbTi, SS/SS) on its first two wires. */
 function withCables(): Setup {
-  const [a, b] = cooldown18.connections;
+  const [a, b] = exampleSetup.connections;
   return {
-    ...cooldown18,
+    ...exampleSetup,
     cables: [
       { id: 'cab-nbti', name: 'NbTi 0.86', kind: 'coax', material: 'NbTi/NbTi' },
       { id: 'cab-ss', name: 'SS 0.86', kind: 'coax', material: 'ss / ss' },
     ],
-    connections: cooldown18.connections.map((c) =>
+    connections: exampleSetup.connections.map((c) =>
       c.id === a.id ? { ...c, cable: { part: 'cab-nbti' } } : c.id === b.id ? { ...c, cable: { part: 'cab-ss' } } : c),
   };
 }
@@ -44,10 +44,10 @@ describe('cable materials', () => {
     expect(usedMaterials(withCables()).map((m) => m.name)).toEqual(['NbTi/NbTi', 'ss / ss']);
   });
 
-  it('Cooldown 18 still serialises byte-identically to setups/cooldown-18.json', () => {
-    const file = readFileSync(new URL('../../setups/cooldown-18.json', import.meta.url), 'utf8');
-    expect(serializeSetup(cooldown18)).toBe(file);
-    expect(serializeSetup(setMaterialColor(cooldown18, 'Cu', undefined))).toBe(file);
+  it('the example setup still serialises byte-identically to src/examples/example.json', () => {
+    const file = readFileSync(new URL('../examples/example.json', import.meta.url), 'utf8');
+    expect(serializeSetup(exampleSetup)).toBe(file);
+    expect(serializeSetup(setMaterialColor(exampleSetup, 'Cu', undefined))).toBe(file);
   });
 
   it('materials are saved sorted and read back', () => {

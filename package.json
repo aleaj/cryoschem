@@ -1,8 +1,29 @@
 {
   "name": "cryoschem",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Drag-and-drop editor for dilution-refrigerator wiring diagrams, with a component library, per-unit S-parameter data, and (planned) chain simulation, PDF export and version diffs.",
+  "description": "Drag-and-drop editor for dilution-refrigerator wiring diagrams: RF/DC lines through the temperature stages, a part catalogue with datasheets, Touchstone S-parameters, an experimental chain simulation (S-parameters, line temperature, added noise), SVG/PDF export and version compare.",
+  "license": "MIT",
+  "author": "Alejandro Andrés Juanes",
+  "homepage": "https://aleaj.github.io/cryoschem/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aleaj/cryoschem.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aleaj/cryoschem/issues"
+  },
+  "keywords": [
+    "dilution-refrigerator",
+    "cryogenics",
+    "wiring-diagram",
+    "superconducting-qubits",
+    "cqed",
+    "microwave",
+    "s-parameters",
+    "touchstone",
+    "lab-tools"
+  ],
   "type": "module",
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
@@ -15,7 +36,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "example": "tsx scripts/write-example.ts",
-    "check": "tsx scripts/check.ts"
+    "check": "tsx scripts/check.ts",
+    "notices": "tsx scripts/notices.ts",
+    "build:app": "tsx scripts/build-app.ts"
   },
   "dependencies": {
     "@expo-google-fonts/arimo": "^0.4.3",
@@ -31,7 +54,7 @@
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.1",
-    "tsx": "*",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vite-plugin-singlefile": "^2.3.4",

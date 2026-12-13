@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import {
   addAttachment, applyMigration, base64ToBytes, elementAttachments, embeddedAttachments, fileUsed, formatBytes, isPdf,
   isStored, moveAttachment, pdfBytes, removeAttachment, PDF_DATA_PREFIX,
@@ -11,13 +11,13 @@ import { readFileSync } from 'node:fs';
 
 const att = (file: string, name = 'ds.pdf'): Attachment => ({ file, name, bytes: 1000, sha256: 'ab'.repeat(32) });
 
-/** Cooldown 18 with one catalogue part used by its first component. */
+/** the example setup with one catalogue part used by its first component. */
 function withPart(): { s: Setup; inst: string; part: string } {
-  const inst = cooldown18.components[0];
+  const inst = exampleSetup.components[0];
   const s: Setup = {
-    ...cooldown18,
-    parts: [...cooldown18.parts, { id: 'p-test', type: inst.type, model: 'Test model' }],
-    components: cooldown18.components.map((c) => (c.id === inst.id ? { ...c, part: 'p-test' } : c)),
+    ...exampleSetup,
+    parts: [...exampleSetup.parts, { id: 'p-test', type: inst.type, model: 'Test model' }],
+    components: exampleSetup.components.map((c) => (c.id === inst.id ? { ...c, part: 'p-test' } : c)),
   };
   return { s, inst: inst.id, part: 'p-test' };
 }
@@ -60,7 +60,7 @@ describe('PDF attachments (paths in the setup, files on disk)', () => {
   });
 
   it('a missing target is a no-op, never a throw', () => {
-    expect(addAttachment(cooldown18, { kind: 'part', id: 'nope' }, att('parts/nope/x.pdf'))).toBe(cooldown18);
+    expect(addAttachment(exampleSetup, { kind: 'part', id: 'nope' }, att('parts/nope/x.pdf'))).toBe(exampleSetup);
   });
 
   it('attaching to a unit shows in the diff like notes', () => {
@@ -118,7 +118,7 @@ describe('migration of embedded PDFs', () => {
 });
 
 describe('example', () => {
-  it('serialises byte-identically to setups/cooldown-18.json', () => {
-    expect(serializeSetup(cooldown18)).toBe(readFileSync('setups/cooldown-18.json', 'utf8'));
+  it('serialises byte-identically to src/examples/example.json', () => {
+    expect(serializeSetup(exampleSetup)).toBe(readFileSync('src/examples/example.json', 'utf8'));
   });
 });

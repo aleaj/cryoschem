@@ -13,7 +13,7 @@ under "Review notes".
 - Undo/redo, autosave (browser storage), open/save deterministic JSON.
 - Version compare: baseline snapshot or saved file. Added/changed elements are outlined; removed ones appear as dashed ghosts.
 
-## v0.2 — editor basics (done 2026-12-09; checked in the browser on Cooldown 18)
+## v0.2 — editor basics (done 2026-12-09; checked in the browser on the example)
 - **Deleting wires.** Delete/Backspace already removed a selected wire, but at the default zoom the wire's hit area
   is a few pixels wide and there was no visible control, so in practice wires could not be removed. Fix: hit area
   that keeps a constant on-screen width, a × button on the selected wire, a right-click menu, drag a wire end off its
@@ -24,7 +24,7 @@ under "Review notes".
 - **Tidy layout** button: equal column pitch, aligned rows per stage, straight wires where ports can be aligned,
   stage bands resized to fit. Layout only; it does not count as a hardware change in the diff. Single-port stubs
   (e.g. 50 Ω terminations on a coupler's isolated port) are placed beside their host, and no wire may pass through a
-  component it is not attached to (checked against React Flow's own wire routes). Cooldown 18: 40 of 41
+  component it is not attached to (checked against React Flow's own wire routes). the example: 40 of 41
   top-to-bottom wires straight after tidy (36 before); the remaining one joins two columns.
 - **User-defined component types**: create / edit / duplicate a built-in, custom SVG symbol (sanitised), import and
   export as a JSON library (`cryoschem/components@1`; a setup file can also be imported as a library).
@@ -88,9 +88,9 @@ under "Review notes".
   Publication off) with a legend entry per material.
 - **Publication export**: default width Nature double column (183 mm) and a "Symbol size" option (default 5.5 mm
   box height). The compact tidy adapts the spacing to it; symbols are drawn smaller only if the drawing does not
-  fit the width otherwise (reported). Cooldown 18 at 183 mm: symbols 4.4 → 5.5 mm, height 100 → 117 mm, 7 pt, no
+  fit the width otherwise (reported). the example at 183 mm: symbols 4.4 → 5.5 mm, height 100 → 117 mm, 7 pt, no
   overlaps. RT fixture at 183 mm: 4.4 → 5.5 mm, 129 → 160 mm, no label overlaps (32 port names still left out, was
-  35). At 89 mm nothing changes (Cooldown 18 1.2 mm, RT fixture 1.0 mm symbols; see P2 open items).
+  35). At 89 mm nothing changes (the example 1.2 mm, RT fixture 1.0 mm symbols; see P2 open items).
 
 ## v0.6 — DC pins, sample coil, RT reference instruments (2026-12-09)
 - **One port per DC wire**: new port kind `dc-pin`. Breakout (`dcbreakout`): pins `pin1…pin2N` (labels 1…2N,
@@ -131,7 +131,7 @@ First version done (see v0.3): renderer `src/render/exportSvg.tsx` (Setup → SV
   smoothstep paths, which ignored other wires and elements (parallel wires drawn on one track, wires behind
   elements). Approach after Wybrow, Marriott & Stuckey, "Orthogonal connector routing", Graph Drawing 2009
   (libavoid): obstacle-aware sparse grid, A* with bend/crossing penalties, then nudging of shared channels into
-  separate tracks. Aligned facing ports stay one straight segment. Cooldown 18: ≈ 2 ms, no wire through an element,
+  separate tracks. Aligned facing ports stay one straight segment. the example: ≈ 2 ms, no wire through an element,
   no shared tracks. While a node is dragged its wires fall back to smoothstep and are re-routed on drop.
 
 - **Tidy layout reworked** for print (`src/layout/tidy.ts`): rows from the port sides of each wire; elements off
@@ -140,21 +140,21 @@ First version done (see v0.3): renderer `src/render/exportSvg.tsx` (Setup → SV
   terminations go beside their host in the column spacing; unconnected elements are parked at the right edge of
   their stage; room per element for its label, port names and line name; channel height for the wire bundles.
   Presets `TIDY_DEFAULTS` (editor) and `TIDY_COMPACT` (export). The line columns keep their order (user's
-  decision, 2026-12-09). Crossings after tidy: Cooldown 18 3 → 2; Cooldown 18 + 12-port chip fed by both SP6T switches
+  decision, 2026-12-09). Crossings after tidy: the example 3 → 2; the example + 12-port chip fed by both SP6T switches
   72 → 3, overlapping tracks 35 → 0. An option `reorderLines` (off) swaps neighbouring lines while that reduces
-  crossings: Cooldown 18 → 0 by moving Drive 2 next to Out 1. Moving one line to any position instead was tried: no
+  crossings: the example → 0 by moving Drive 2 next to Out 1. Moving one line to any position instead was tried: no
   fewer crossings on these setups, 4–6× slower.
 
 Still open:
 - Crossings are not minimised globally: wires are routed one at a time and nudging only reorders within a channel.
   The 3 remaining crossings in the 12-port case come from the switch port order (SW2 port 5 feeds the coupler on
   the right, port 6 the chip on the left).
-- The remaining 2 crossings in Cooldown 18 come from keeping the line order (Drive 2 joins a coupler two columns away).
+- The remaining 2 crossings in the example come from keeping the line order (Drive 2 joins a coupler two columns away).
 - Labels on alternating sides of neighbouring columns (would help the 86 mm figure).
 - 86 mm single-column figure of an 8-line setup: does not fit at 7 pt yet (text wraps, symbols ≈ 1 mm).
 - DC pin-out tables (needs the pin-out data, see Later).
 - PDF from a CLI script (same renderer, Node), for figures built in a repository.
-- Done when: Cooldown 18 exports to a one-page PDF that is at least as readable as the sketch.
+- Done when: the example exports to a one-page PDF that is at least as readable as the sketch.
 
 ## P3 — line budget (no Touchstone data needed)
 The quantities most often needed for a cQED setup can be computed from the parameters already in the model, before
@@ -188,7 +188,7 @@ and the cable `catalog` in the inspector, marking out-of-band regions in the plo
 ## P5 — versioning
 - Keep setups in a git repository, one file per cooldown. The JSON is already deterministic.
 - `npm run diff a.json b.json` CLI first: a readable text diff grouped by line ("Out 3: Eccosorb removed,
-  circulator → Quinstar 4–12"), usable in pull-request comments.
+  isolator replaced"), usable in pull-request comments.
 - Then the same changelog view in the app, for any two files.
 - Diff of custom type definitions and parts (currently only instances and connections are compared).
 
@@ -211,8 +211,6 @@ The alternative, the File System Access API, works without a server but only in 
 - Create a component type from a Touchstone file (N ports from the file, the file attached to a new part).
 
 ## Known limitations / to check
-- The example transcription has uncertain readings marked `[sketch?]` (e.g. "K&L" vs "KSC", "LNF" vs "CNF",
-  stage assignment of the first dashed line). Verify them against the fridge.
 - Unnamed ports are labelled with their id only on elements with more than three ports. Long port names are
   shortened on the canvas (a 44-wide chip fits about 8 characters); on custom devices with ports on top and on the
   sides, the L1/R1 names can touch the top pads.
@@ -231,7 +229,7 @@ The alternative, the File System Access API, works without a server but only in 
   remove it, since the empty group is hidden in the palette).
 - Each segment of a DC loom repeats the cable name; consider showing the cable label once per line.
 - Tidy layout: a stub on a right-hand side port is placed beyond the host's label, so its wire crosses that label.
-- 86 mm figure: 8 lines of Cooldown 18 give 6.6 pt text (not 7 pt) and ≈ 1 mm symbols; the dialog warns. With DC
+- 86 mm figure: 8 lines of the example give 6.6 pt text (not 7 pt) and ≈ 1 mm symbols; the dialog warns. With DC
   looms, lines 10 units apart nearly merge at the smallest scale.
 - Licence not chosen yet.
 

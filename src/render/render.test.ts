@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { tidySetup } from '../layout/tidy';
 import { rtEquipmentFixture } from '../layout/tidyFixtures';
 import { assignTag, createTag } from '../model/tags';
@@ -9,7 +9,7 @@ import { legendEntries } from './legend';
 import { textWidth, wrapText } from './text';
 import { PAPER_MM } from './paper';
 
-const tidy = tidySetup(cooldown18);
+const tidy = tidySetup(exampleSetup);
 const safe = (id: string) => id.replace(/[^A-Za-z0-9_.-]/g, '_');
 
 describe('renderSetupSvg', () => {
@@ -27,11 +27,11 @@ describe('renderSetupSvg', () => {
     });
   }
 
-  it('legend has one entry per component type used in Cooldown 18', () => {
-    const used = new Set(cooldown18.components.map((c) => c.type));
-    const entries = legendEntries(cooldown18);
+  it('legend has one entry per component type used in the example setup', () => {
+    const used = new Set(exampleSetup.components.map((c) => c.type));
+    const entries = legendEntries(exampleSetup);
     expect(entries.map((e) => e.typeId).sort()).toEqual([...used].sort());
-    expect(entries.reduce((n, e) => n + e.count, 0)).toBe(cooldown18.components.length);
+    expect(entries.reduce((n, e) => n + e.count, 0)).toBe(exampleSetup.components.length);
     // In the SVG: one legend glyph group per type (each draws the type's symbol at the legend scale).
     const svg = renderSetupSvg(tidy, { preset: 'publication' }).svg;
     const legend = svg.slice(svg.indexOf('id="legend"'));
@@ -83,7 +83,7 @@ describe('renderSetupSvg', () => {
     expect(full).toContain('id="parts"');
     expect(full).toContain('id="notes"');
     expect(full).toContain('2026-12-09');
-    expect(full).toContain('QMC cryogenic attenuator');
+    expect(full).toContain('Cryogenic attenuator');
     const bare = renderSetupSvg(tidy, { preset: 'detailed', bom: false, notes: false, legend: false }).svg;
     expect(bare).not.toContain('id="parts"');
     expect(bare).not.toContain('id="notes"');
@@ -93,10 +93,10 @@ describe('renderSetupSvg', () => {
   it('publication text is the summary only by default; part names on request', () => {
     const plain = renderSetupSvg(tidy, { preset: 'publication', widthMm: 178 }).svg;
     expect(plain).toContain('>LPF 12 GHz<');
-    expect(plain).not.toContain('K&amp;L');
+    expect(plain).not.toContain('low-pass');
     expect(plain).not.toContain('id="title"');
     const parts = renderSetupSvg(tidy, { preset: 'publication', widthMm: 178, partNames: true }).svg;
-    expect(parts).toContain('K&amp;L');
+    expect(parts).toContain('low-pass');
   });
 
   it('compact option does not mutate the input setup', () => {
@@ -107,7 +107,7 @@ describe('renderSetupSvg', () => {
   });
 
   it('handles an empty setup', () => {
-    const empty = { ...cooldown18, components: [], connections: [], parts: [] };
+    const empty = { ...exampleSetup, components: [], connections: [], parts: [] };
     for (const preset of ['publication', 'detailed'] as const) {
       const r = renderSetupSvg(empty, { preset });
       expect(r.svg).not.toMatch(/NaN|undefined|Infinity/);
@@ -115,8 +115,8 @@ describe('renderSetupSvg', () => {
   });
 
   it('file names', () => {
-    expect(exportFileName(cooldown18, 'detailed', 'pdf')).toBe('cooldown-18-detailed.pdf');
-    expect(exportFileName(cooldown18, 'publication', 'svg')).toBe('cooldown-18-figure.svg');
+    expect(exportFileName(exampleSetup, 'detailed', 'pdf')).toBe('example-detailed.pdf');
+    expect(exportFileName(exampleSetup, 'publication', 'svg')).toBe('example-figure.svg');
   });
 });
 
@@ -134,10 +134,10 @@ describe('text measurement', () => {
 
 describe('tag colours', () => {
   const COL = '#d55e00', COL2 = '#0072b2';
-  const first = cooldown18.components[0];
-  const wire = cooldown18.connections[0];
+  const first = exampleSetup.components[0];
+  const wire = exampleSetup.connections[0];
   const tagged = (() => {
-    const r1 = createTag(structuredClone(cooldown18), 'Alejandro', COL);
+    const r1 = createTag(structuredClone(exampleSetup), 'Alejandro', COL);
     const r2 = createTag(r1.setup, 'Experiment B', COL2);
     const s = assignTag(r2.setup, r1.id, { components: new Set([first.id]), connections: new Set([wire.id]) });
     return assignTag(s, r2.id, { components: new Set([first.id]) });
@@ -166,7 +166,7 @@ describe('tag colours', () => {
   });
 
   it('a tag that no item uses is not in the legend', () => {
-    const s = createTag(structuredClone(cooldown18), 'Unused', COL).setup;
+    const s = createTag(structuredClone(exampleSetup), 'Unused', COL).setup;
     expect(renderSetupSvg(tidySetup(s), { preset: 'detailed' }).svg).not.toContain('>Unused</text>');
   });
 
@@ -229,8 +229,8 @@ describe('RT equipment (rtEquipmentFixture)', () => {
 });
 
 describe('publication symbol size', () => {
-  it('defaults to Nature double column (183 mm) with ≈ 5.5 mm symbols, 7 pt text, no overlaps (Cooldown 18)', () => {
-    const r = renderSetupSvg(cooldown18, { preset: 'publication' });
+  it('defaults to Nature double column (183 mm) with ≈ 5.5 mm symbols, 7 pt text, no overlaps (the example setup)', () => {
+    const r = renderSetupSvg(exampleSetup, { preset: 'publication' });
     expect(r.widthMm).toBe(183);
     expect(r.scale * 44).toBeGreaterThan(5.5 * 0.97);
     expect(r.scale * 44).toBeLessThanOrEqual(5.5 + 1e-9);
@@ -240,7 +240,7 @@ describe('publication symbol size', () => {
   });
 
   it.each([4, 7])('keeps a requested symbol size of %s mm at 183 mm', (mm) => {
-    const r = renderSetupSvg(cooldown18, { preset: 'publication', symbolMm: mm });
+    const r = renderSetupSvg(exampleSetup, { preset: 'publication', symbolMm: mm });
     expect(r.scale * 44).toBeGreaterThan(mm * 0.97);
     expect(r.scale * 44).toBeLessThanOrEqual(mm + 1e-9);
     expect(r.overlaps).toBe(0);
@@ -253,7 +253,7 @@ describe('publication symbol size', () => {
   });
 
   it('reports when the symbols had to be drawn smaller to fit the width', () => {
-    const r = renderSetupSvg(cooldown18, { preset: 'publication', widthMm: 89 });
+    const r = renderSetupSvg(exampleSetup, { preset: 'publication', widthMm: 89 });
     expect(r.scale * 44).toBeLessThan(5.5 * 0.97);
     expect(r.warnings.some((w) => w.startsWith('Symbols drawn at'))).toBe(true);
   });

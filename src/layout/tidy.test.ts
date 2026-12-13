@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { stageTop } from '../model/resolve';
 import { serializeSetup } from '../model/serialize';
 import { SETUP_SCHEMA, type Instance, type Setup } from '../model/types';
@@ -59,16 +59,16 @@ function expectSaneLayout(before: Setup, after: Setup) {
 const crossings = (s: Setup, ids?: string[]) => wireConflicts(routeWires(s), ids).crossings;
 
 describe('geometry', () => {
-  const sw = cooldown18.components.find((c) => c.id === 'sw1')!;
+  const sw = exampleSetup.components.find((c) => c.id === 'sw1')!;
   it('reproduces editor widths', () => {
-    expect(nodeWidth(sw, cooldown18)).toBe(84); // SP6T
-    expect(nodeWidth(cooldown18.components.find((c) => c.id === 'in1-a4k')!, cooldown18)).toBe(44);
+    expect(nodeWidth(sw, exampleSetup)).toBe(84); // SP6T
+    expect(nodeWidth(exampleSetup.components.find((c) => c.id === 'in1-a4k')!, exampleSetup)).toBe(44);
   });
   it('port positions honour offset and flip', () => {
-    const p = portPosition({ ...sw, position: { x: 0, y: 0 } }, '1', cooldown18)!;
+    const p = portPosition({ ...sw, position: { x: 0, y: 0 } }, '1', exampleSetup)!;
     expect(p).toEqual({ x: 12, y: 44, side: 'bottom' });
-    const hemt = cooldown18.components.find((c) => c.id === 'out1-hemt')!; // flipped
-    expect(portPosition({ ...hemt, position: { x: 0, y: 0 } }, '1', cooldown18)).toEqual({ x: 22, y: 44, side: 'bottom' });
+    const hemt = exampleSetup.components.find((c) => c.id === 'out1-hemt')!; // flipped
+    expect(portPosition({ ...hemt, position: { x: 0, y: 0 } }, '1', exampleSetup)).toEqual({ x: 22, y: 44, side: 'bottom' });
   });
   it('routes wires with React Flow’s own smoothstep (incl. its detour into a left port)', () => {
     const P = (x: number, y: number, side: 'top' | 'bottom' | 'left' | 'right') => ({ x, y, side });
@@ -84,30 +84,30 @@ describe('geometry', () => {
     // the approximation is kept as a documented fallback
     expect(approxRoute(P(0, 100, 'top'), P(30, 50, 'top'))).toEqual([P(0, 100, 'top'), { x: 0, y: 30 }, { x: 30, y: 30 }, P(30, 50, 'top')]);
   });
-  it('detects the smoothstep wires through term1 / term2 in the original Cooldown 18 layout', () => {
+  it('detects the smoothstep wires through term1 / term2 in the original the example setup layout', () => {
     // (the orthogonal router goes around them; tidy wants them straight, so it checks smoothstep paths)
-    expect(wiresThroughNodes(cooldown18, 4, smoothstepRoute)).toEqual([
+    expect(wiresThroughNodes(exampleSetup, 4, smoothstepRoute)).toEqual([
       { node: 'term1', wire: 'w-in3-ecco.2-cpl1.cpl' },
       { node: 'term2', wire: 'w-drive2-ecco.2-cpl2.cpl' },
     ]);
   });
 });
 
-describe('tidySetup on Cooldown 18', () => {
-  const input = structuredClone(cooldown18);
-  const t = tidySetup(cooldown18);
+describe('tidySetup on the example setup', () => {
+  const input = structuredClone(exampleSetup);
+  const t = tidySetup(exampleSetup);
   const byId = new Map(t.components.map((c) => [c.id, c]));
 
   it('does not mutate its input, nor the stored example', () => {
-    expect(cooldown18).toEqual(input);
-    expect(serializeSetup(cooldown18)).toBe(readFileSync(join(process.cwd(), 'setups', 'cooldown-18.json'), 'utf8'));
+    expect(exampleSetup).toEqual(input);
+    expect(serializeSetup(exampleSetup)).toBe(readFileSync(join(process.cwd(), 'src', 'examples', 'example.json'), 'utf8'));
   });
-  it('changes only positions and stage heights; layout is sane', () => expectSaneLayout(cooldown18, t));
+  it('changes only positions and stage heights; layout is sane', () => expectSaneLayout(exampleSetup, t));
   it('is idempotent and deterministic', () => {
     expect(tidySetup(t)).toEqual(t);
-    expect(tidySetup(structuredClone(cooldown18))).toEqual(t);
+    expect(tidySetup(structuredClone(exampleSetup))).toEqual(t);
     // independent of the order of components and connections in the file
-    const shuffled = { ...cooldown18, components: [...cooldown18.components].reverse(), connections: [...cooldown18.connections].reverse() };
+    const shuffled = { ...exampleSetup, components: [...exampleSetup.components].reverse(), connections: [...exampleSetup.connections].reverse() };
     const ts = tidySetup(shuffled);
     for (const c of ts.components) expect(c.position, c.id).toEqual(byId.get(c.id)!.position);
   });
@@ -120,7 +120,7 @@ describe('tidySetup on Cooldown 18', () => {
 
   it('makes the coupler connections exactly vertical (off-grid x where needed)', () => {
     const vc = new Map(verticalCapable(t).map((v) => [v.w.id, v.dx]));
-    for (const id of ['w-cpl1.out-out3-iso2.1', 'w-cpl1.in-sw2.com', 'w-cpl2.in-gkp.1', 'w-circ1.3-out1-iso2.1', 'w-circ1.2-sw1.com']) {
+    for (const id of ['w-cpl1.out-out3-iso2.1', 'w-cpl1.in-sw2.com', 'w-cpl2.in-sample.1', 'w-circ1.3-out1-iso2.1', 'w-circ1.2-sw1.com']) {
       expect(Math.abs(vc.get(id)!), id).toBeLessThan(1e-6);
     }
   });
@@ -159,10 +159,10 @@ describe('tidySetup on Cooldown 18', () => {
     }
   });
 
-  it('places the drive-line coupler right of Drive 2 (fed into its left port), below SW2 (fed from port 5), GKP under it', () => {
+  it('places the drive-line coupler right of Drive 2 (fed into its left port), below SW2 (fed from port 5), the sample under it', () => {
     const feed = portPosition(byId.get('drive2-ecco')!, '2', t)!, cpl = portPosition(byId.get('cpl2')!, 'cpl', t)!;
     expect(cpl.x - feed.x).toBeGreaterThanOrEqual(TIDY_DEFAULTS.sideGap);
-    expect(Math.abs(portPosition(byId.get('gkp')!, '1', t)!.x - portPosition(byId.get('cpl2')!, 'in', t)!.x)).toBeLessThan(1e-6);
+    expect(Math.abs(portPosition(byId.get('sample')!, '1', t)!.x - portPosition(byId.get('cpl2')!, 'in', t)!.x)).toBeLessThan(1e-6);
     expect(byId.get('cpl2')!.position.y).toBeGreaterThan(byId.get('sw2')!.position.y);
   });
 
@@ -175,7 +175,7 @@ describe('tidySetup on Cooldown 18', () => {
   const order = (s: Setup) => [...new Set(s.components.filter((c) => c.line).sort((a, b) => a.position.x - b.position.x).map((c) => c.line))];
 
   it('keeps the line order of the input by default (the user wants the lines in their order)', () => {
-    expect(order(t)).toEqual(cooldown18.lines.map((l) => l.id));
+    expect(order(t)).toEqual(exampleSetup.lines.map((l) => l.id));
   });
 
   it('has at most 2 wire crossings as routed (3 with the previous tidy)', () => {
@@ -183,12 +183,12 @@ describe('tidySetup on Cooldown 18', () => {
   });
 
   it('reorderLines: true moves Drive 2 next to Out 1, which removes all crossings', () => {
-    const r = tidySetup(cooldown18, { reorderLines: true });
+    const r = tidySetup(exampleSetup, { reorderLines: true });
     expect(order(r)).toEqual(['in1', 'out1', 'drive2', 'in3', 'out3', 'in2', 'drive1', 'out2']);
     expect(crossings(r)).toBe(0);
     const ss = (s: Setup) => wireConflicts(new Map(s.connections.map((w) => [w.id, smoothstepRoute(w, s)!]))).crossings;
     expect(ss(r)).toBeLessThanOrEqual(ss(t));
-    expectSaneLayout(cooldown18, r);
+    expectSaneLayout(exampleSetup, r);
   });
 });
 
@@ -199,7 +199,7 @@ describe('the user’s case: a 12-port device fed by SW1 and SW2, SW3 unconnecte
   const fanIn = t.connections.filter((w) => w.to.component === 'dev12').map((w) => w.id);
 
   it('fixture: 6 + 5 feeds, SW3 without wires', () => {
-    expect(freeBottomPorts(cooldown18, 'sw2')).toEqual(['1', '2', '3', '4', '6']);
+    expect(freeBottomPorts(exampleSetup, 'sw2')).toEqual(['1', '2', '3', '4', '6']);
     expect(fanIn).toHaveLength(11);
     expect(t.connections.some((w) => w.from.component === 'sw3' || w.to.component === 'sw3')).toBe(false);
   });
@@ -344,10 +344,10 @@ describe('tidySetup on small setups', () => {
 });
 
 describe('compact preset', () => {
-  it('is sane on Cooldown 18 and more compact than the editor preset', () => {
-    const c = tidySetup(cooldown18, TIDY_COMPACT);
-    const e = tidySetup(cooldown18);
-    expect(withoutLayout(c)).toEqual(withoutLayout(cooldown18));
+  it('is sane on the example setup and more compact than the editor preset', () => {
+    const c = tidySetup(exampleSetup, TIDY_COMPACT);
+    const e = tidySetup(exampleSetup);
+    expect(withoutLayout(c)).toEqual(withoutLayout(exampleSetup));
     expect(tidySetup(c, TIDY_COMPACT)).toEqual(c);
     const h = (s: Setup) => s.stages.reduce((a, st) => a + st.height, 0);
     const w = (s: Setup) => Math.max(...s.components.map((q) => q.position.x)) - Math.min(...s.components.map((q) => q.position.x));
@@ -358,7 +358,7 @@ describe('compact preset', () => {
 });
 
 describe('tidySetup with DC looms', () => {
-  const s = insertDcLooms(cooldown18).setup;
+  const s = insertDcLooms(exampleSetup).setup;
   const t = tidySetup(s);
   it('is sane (incl. no wire through a node) and idempotent', () => {
     expectSaneLayout(s, t);
@@ -476,7 +476,7 @@ describe('room-temperature equipment above the lines', () => {
   });
 
   it('stacks a chain instrument → variable attenuator → RT amplifier → terminal vertically above its line', () => {
-    const c = structuredClone(cooldown18);
+    const c = structuredClone(exampleSetup);
     const add = (id: string, type: string, x: number, y: number): Instance => ({ id, type, stage: 'RT', position: { x, y } });
     const chain: Setup = {
       ...c,

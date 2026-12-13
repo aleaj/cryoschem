@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import type { Connection, Instance, Setup } from '../model/types';
 import { linePath, lineTemperature } from './lineTemp';
 import { ampNoise, kFromPhotons, noiseCascade, noiseContributions, photonsFromK } from './noise';
@@ -13,7 +13,7 @@ function chain(elems: (Partial<Instance> & { id: string; type: string; stage: st
     const a = elems[i], b = elems[i + 1];
     wires.push({ id: `w${i}`, from: { component: a.id, port: a.type === 'terminal' ? 'p' : '2' }, to: { component: b.id, port: b.type === 'terminal' ? 'p' : '1' } });
   }
-  return { ...cooldown18, components: elems.map((e, i) => ({ position: { x: 0, y: i * 60 }, ...e })) as Instance[], connections: wires, parts: [], cables: [] };
+  return { ...exampleSetup, components: elems.map((e, i) => ({ position: { x: 0, y: i * 60 }, ...e })) as Instance[], connections: wires, parts: [], cables: [] };
 }
 
 describe('amplifier noise parameters', () => {
@@ -35,10 +35,10 @@ describe('amplifier noise parameters', () => {
 
 describe('Friis cascade', () => {
   it('passive line: n_out of the line temperature = G (n_in + n_sys)', () => {
-    const path = linePath(cooldown18, { component: 'in1-rt', port: 'rt' }, { component: 'circ1', port: '2' });
+    const path = linePath(exampleSetup, { component: 'in1-rt', port: 'rt' }, { component: 'circ1', port: '2' });
     const f = [1e9, 6e9, 15e9];
     const lt = lineTemperature(path, f);
-    const nr = noiseCascade(cooldown18, path, f);
+    const nr = noiseCascade(exampleSetup, path, f);
     f.forEach((_, i) => {
       const G = 10 ** (nr.gainDb[i] / 10);
       expect(G * (nr.nIn[i] + nr.nSys[i]) / lt.n[i]).toBeCloseTo(1, 9);

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use CryoSchem, please cite it as below."
+title: "CryoSchem: wiring diagrams for dilution refrigerators"
+type: software
+authors:
+  - family-names: "Andrés Juanes"
+    given-names: "Alejandro"
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/aleaj/cryoschem"
+url: "https://aleaj.github.io/cryoschem/"
+keywords:
+  - dilution refrigerator
+  - cryogenics
+  - wiring diagram
+  - superconducting qubits
+  - S-parameters

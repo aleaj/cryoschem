@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { cooldown18 } from '../examples/cooldown18';
+import { exampleSetup } from '../examples/example';
 import { libraryFromSetup, mergeLibrary, parseComponentLibrary, serializeComponentLibrary } from '../library/componentLibrary';
 import { upsertCustomType } from '../library/registry';
 import {
@@ -14,12 +14,12 @@ const def = (id: string, category: string): CustomTypeDef => ({
   id, name: id.toUpperCase(), category, symbol: 'attenuator',
   ports: [{ id: '1', side: 'top' }, { id: '2', side: 'bottom' }], params: [], flow: ['1', '2'], sim: { kind: 'thru' },
 });
-const base = (): Setup => upsertCustomType(upsertCustomType(structuredClone(cooldown18), def('a1', 'Alejandro')), def('b1', 'Bob'));
+const base = (): Setup => upsertCustomType(upsertCustomType(structuredClone(exampleSetup), def('a1', 'Alejandro')), def('b1', 'Bob'));
 
 describe('category colours', () => {
-  it('cooldown18 serialises byte-identically (no categories field)', () => {
-    expect(serializeSetup(cooldown18)).toBe(readFileSync('setups/cooldown-18.json', 'utf8').replace(/\r\n/g, '\n'));
-    expect(serializeSetup(cooldown18)).not.toContain('"categories"');
+  it('exampleSetup serialises byte-identically (no categories field)', () => {
+    expect(serializeSetup(exampleSetup)).toBe(readFileSync('src/examples/example.json', 'utf8').replace(/\r\n/g, '\n'));
+    expect(serializeSetup(exampleSetup)).not.toContain('"categories"');
   });
 
   it('set, normalise, remove; same object for a no-op; deterministic order', () => {
@@ -39,7 +39,7 @@ describe('category colours', () => {
   });
 
   it('built-in categories can be coloured', () => {
-    const s = setCategoryColor(structuredClone(cooldown18), 'Attenuation', '#009e73');
+    const s = setCategoryColor(structuredClone(exampleSetup), 'Attenuation', '#009e73');
     expect(categoryColor(s, 'Attenuation')).toBe('#009e73');
   });
 
@@ -81,7 +81,7 @@ describe('category colours in component libraries', () => {
     expect(lib.categories).toBeUndefined();
     const text = serializeComponentLibrary(lib);
     expect(text).not.toContain('categories');
-    const r = mergeLibrary(structuredClone(cooldown18), parseComponentLibrary(text));
+    const r = mergeLibrary(structuredClone(exampleSetup), parseComponentLibrary(text));
     expect(r.setup.categories).toBeUndefined();
     expect(r.keptColours).toEqual([]);
   });
@@ -89,12 +89,12 @@ describe('category colours in component libraries', () => {
   it('merge adds new colours, skips identical ones and keeps an existing different colour (reported)', () => {
     const src = setCategoryColor(setCategoryColor(base(), 'Alejandro', '#d55e00'), 'Bob', '#0072b2');
     const lib = parseComponentLibrary(serializeComponentLibrary(libraryFromSetup(src)));
-    const target = setCategoryColor(setCategoryColor(structuredClone(cooldown18), 'Alejandro', '#d55e00'), 'Bob', '#cc79a7');
+    const target = setCategoryColor(setCategoryColor(structuredClone(exampleSetup), 'Alejandro', '#d55e00'), 'Bob', '#cc79a7');
     const r = mergeLibrary(target, lib);
     expect(r.skipped).toContain('category:Alejandro');
     expect(r.keptColours).toEqual([{ category: 'Bob', kept: '#cc79a7', imported: '#0072b2' }]);
     expect(categoryColor(r.setup, 'Bob')).toBe('#cc79a7');
-    const fresh = mergeLibrary(structuredClone(cooldown18), lib);
+    const fresh = mergeLibrary(structuredClone(exampleSetup), lib);
     expect(fresh.added).toEqual(expect.arrayContaining(['category:Alejandro', 'category:Bob', 'type:a1', 'type:b1']));
     expect(categoryColor(fresh.setup, 'Bob')).toBe('#0072b2');
   });
