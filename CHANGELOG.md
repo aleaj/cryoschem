@@ -3,7 +3,7 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); the setup file format is versioned
 separately (`cryoschem/setup@1`).
 
-## [1.0.0] - unreleased
+## [1.0.0] - 2026-12-13
 
 First public release.
 
