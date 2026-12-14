@@ -9,7 +9,7 @@ catalogue part (with datasheet) or one physical unit (serial number, measured S-
 lab wall sheet (A4/A3) or as a journal figure (SVG and vector PDF).
 
 It runs on your computer in any browser; no account, no cloud. **[Try the web demo](https://aleaj.github.io/cryoschem/app/)**
-or **[download the app](https://github.com/aleaj/cryoschem/releases/latest)** (Windows, macOS, Linux; no install).
+or **[download the app](https://github.com/aleaj/cryoschem/releases/latest)** (Windows, macOS, Linux).
 
 Website: https://aleaj.github.io/cryoschem/
 
@@ -80,13 +80,17 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
 is kept in that browser (use **Save** to keep a file).
 
 **Use it:** download the app for your system from the [latest release](https://github.com/aleaj/cryoschem/releases/latest)
-and start it. It opens CryoSchem in your default browser; close its window to stop it.
+and install it. CryoSchem opens in your default browser; a console (Terminal) window shows its address, and closing
+that window stops it. The installers ask where to install, whether to add a desktop shortcut and where to keep the
+datasheets; uninstalling keeps your data.
 
-| System | File | First start |
+| System | File | Install |
 |---|---|---|
-| Windows | `cryoschem-windows-x64.exe` | SmartScreen may warn about an unknown publisher: **More info → Run anyway**. |
-| macOS (Apple Silicon / Intel) | `cryoschem-macos-arm64.zip` / `cryoschem-macos-x64.zip` | Unzip and double-click. The file is not notarised by Apple, so macOS blocks the first start: allow it under System Settings → Privacy & Security → **Open Anyway**, or in Terminal run `xattr -d com.apple.quarantine cryoschem-macos-*`. |
-| Linux | `cryoschem-linux-x64.tar.gz` / `-arm64` | `tar xzf` it, then run `./cryoschem-linux-x64`. |
+| Windows | `CryoSchem-Setup-windows-x64.exe` | Run it (no admin rights needed). SmartScreen may warn about an unknown publisher: **More info → Run anyway**. |
+| macOS (Apple Silicon / Intel) | `CryoSchem-macos-arm64.dmg` / `CryoSchem-macos-x64.dmg` | Open it and drag **CryoSchem** to Applications. The app is not notarised by Apple, so macOS blocks the first start: allow it under System Settings → Privacy & Security → **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/CryoSchem.app`. The first start asks for the datasheets folder. |
+| Linux | `cryoschem-linux-x64.tar.gz` / `-arm64` | `tar xzf` it, then run `./install.sh` in the unpacked folder (no root needed; `--yes` takes the defaults). Or run `./cryoschem` there without installing. |
+
+Without installing: `cryoschem-windows-x64.exe` in the release is the same app as one portable file.
 
 Then click **Example** in the toolbar to load the example setup, or start from **New**.
 

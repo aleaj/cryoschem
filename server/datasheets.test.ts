@@ -131,4 +131,12 @@ describe('folder config', () => {
       expect((await createStore(d, {})).info().source).toBe('default');
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
+  it('reads a config file with a UTF-8 BOM and non-ASCII path (as Notepad or an installer may write it)', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'cryoschem-cfg-'));
+    try {
+      const folder = join(d, 'Andrés', 'datasheets');
+      writeFileSync(join(d, 'cryoschem.config.json'), '﻿' + JSON.stringify({ datasheetsFolder: folder }), 'utf8');
+      expect((await createStore(d, {})).info()).toMatchObject({ root: folder, source: 'config' });
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  });
 });

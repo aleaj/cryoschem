@@ -3,7 +3,7 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); the setup file format is versioned
 separately (`cryoschem/setup@1`).
 
-## [1.0.0] - 2026-12-13
+## [1.0.0] - 2026-12-14
 
 First public release.
 
@@ -11,6 +11,12 @@ First public release.
 - **Standalone app** for Windows, macOS and Linux: one executable with the app and the local server; no Node.js
   needed. It opens CryoSchem in the default browser and stores attached PDFs in `Documents/CryoSchem/datasheets`
   (or a `datasheets` folder next to the app). Built with Bun; smoke-tested on all three systems in CI.
+- **Installers**: Windows setup (`CryoSchem-Setup-windows-x64.exe`) that asks for the install folder, a desktop
+  shortcut and the datasheets folder, with Start-menu entry and uninstaller (per user, no admin rights needed);
+  macOS disk image with `CryoSchem.app` (asks for the datasheets folder on first start); Linux archive with
+  `install.sh` (install folder, applications-menu entry, desktop shortcut, datasheets folder; `uninstall.sh`).
+  Uninstalling never removes the data folder or datasheets. The portable Windows `.exe` is also published.
+- The app icon is the CryoSchem logo on Windows (exe, installer, shortcuts), macOS and Linux.
 - **Web demo** on GitHub Pages and a single-file HTML build (no PDF attachments there).
 - Editor: stage bands, lines, component library (RF chain, DC looms, room-temperature instruments), custom types,
   catalogue parts and physical units, tags, cable materials, tidy layout with an orthogonal wire router, rotate / flip /

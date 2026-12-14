@@ -69,7 +69,8 @@ export interface DatasheetStore {
 export async function createStore(projectRoot: string, env: Record<string, string | undefined> = process.env): Promise<DatasheetStore> {
   const file = join(projectRoot, CONFIG_FILE);
   let config: Record<string, unknown> = {};
-  try { config = JSON.parse(await readFile(file, 'utf8')) ?? {}; } catch { /* none or unreadable: defaults */ }
+  // A UTF-8 BOM (Notepad) is dropped before parsing.
+  try { config = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')) ?? {}; } catch { /* none or unreadable: defaults */ }
   let current = pickFolder(projectRoot, env[ENV_VAR], config.datasheetsFolder as string | undefined);
   return {
     root: () => current.root,

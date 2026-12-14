@@ -1,5 +1,8 @@
-# Standalone executables: built on Linux for every OS (bun --compile), smoke-tested on each OS, then attached to a
-# DRAFT release for a v* tag (publish it by hand on GitHub). Run by hand (workflow_dispatch) to build and test only.
+# Standalone executables and installers. bun --compile builds the macOS and Linux executables on Linux; the Windows
+# executable is built on Windows (its icon and version info need a Windows build). Each is smoke-tested on its OS, the
+# installers too (Windows: silent install + uninstall; Linux: install.sh --yes; macOS: bundle and .dmg checks), then
+# everything is attached to a DRAFT release for a v* tag (publish it by hand on GitHub). Run by hand
+# (workflow_dispatch) to build and test only.
 name: Release
 on:
   push:
@@ -19,7 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build:app -- all
+      - run: npm run build:app -- macos-arm64 macos-x64 linux-x64 linux-arm64
       - name: Single-file web app
         run: |
           npx vite build --mode single --outDir build/single
@@ -29,13 +32,56 @@ jobs:
           name: unsigned
           path: release/
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:app -- windows-x64
+      - run: npx tsx scripts/smoke-app.ts release/cryoschem-windows-x64.exe
+      - name: Inno Setup (if the runner image has none)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and -not (Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+      - run: npm run package:app -- windows-x64
+      - name: Installer test (silent install, smoke test, uninstall)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'CryoSchem install'
+          $ds = Join-Path $env:RUNNER_TEMP 'lab drive\datasheets'
+          $p = Start-Process -Wait -PassThru release\CryoSchem-Setup-windows-x64.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NORESTART', '/TASKS=desktopicon', "/DIR=`"$dir`"", "/DATASHEETS=`"$ds`"", "/LOG=`"$env:RUNNER_TEMP\setup.log`""
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log"; throw "setup exit $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\cryoschem.exe")) { throw 'cryoschem.exe not installed' }
+          if (-not (Test-Path ([Environment]::GetFolderPath('Desktop') + '\CryoSchem.lnk'))) { throw 'no desktop shortcut' }
+          $data = if (Test-Path "$env:USERPROFILE\Documents") { "$env:USERPROFILE\Documents\CryoSchem" } else { "$env:USERPROFILE\CryoSchem" }
+          $cfg = Get-Content -Raw "$data\cryoschem.config.json" | ConvertFrom-Json
+          if ($cfg.datasheetsFolder -ne $ds) { throw "datasheetsFolder is '$($cfg.datasheetsFolder)'" }
+          if (-not (Test-Path $ds)) { throw 'datasheets folder not created' }
+          npx tsx scripts/smoke-app.ts "$dir\cryoschem.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'smoke test of the installed app failed' }
+          Start-Process -Wait "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          Start-Sleep 2
+          if (Test-Path "$dir\cryoschem.exe") { throw 'uninstall left cryoschem.exe' }
+          if (-not (Test-Path "$data\cryoschem.config.json")) { throw 'uninstall removed user data' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            release/cryoschem-windows-x64.exe
+            release/CryoSchem-Setup-windows-x64.exe
+
   smoke:
     needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, target: windows-x64, exe: cryoschem-windows-x64.exe }
           - { os: macos-latest, target: macos-arm64, exe: cryoschem-macos-arm64 }
           - { os: ubuntu-latest, target: linux-x64, exe: cryoschem-linux-x64 }
     runs-on: ${{ matrix.os }}
@@ -50,36 +96,71 @@ jobs:
         with:
           name: unsigned
           path: release/
-      - if: runner.os != 'Windows'
-        run: chmod +x release/${{ matrix.exe }}
+      - run: chmod +x release/${{ matrix.exe }}
       - name: Ad-hoc sign (macOS refuses unsigned arm64 binaries)
         if: runner.os == 'macOS'
         run: codesign --force --sign - release/${{ matrix.exe }} && codesign --verify --verbose release/${{ matrix.exe }}
       - run: npx tsx scripts/smoke-app.ts release/${{ matrix.exe }}
       - run: release/${{ matrix.exe }} --version
-        shell: bash
+      - run: npm run package:app -- ${{ matrix.target }}
+      - name: Linux install.sh test (install, smoke test, uninstall)
+        if: runner.os == 'Linux'
+        run: |
+          set -e
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME/Documents" "$HOME/Desktop"
+          tar -xzf release/cryoschem-linux-x64.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/cryoschem-linux-x64/install.sh" --yes
+          test -x "$HOME/.local/share/cryoschem/cryoschem"
+          test -L "$HOME/.local/bin/cryoschem"
+          test -f "$HOME/.local/share/applications/cryoschem.desktop"
+          test -d "$HOME/Documents/CryoSchem/datasheets"
+          npx tsx scripts/smoke-app.ts "$HOME/.local/bin/cryoschem"
+          "$HOME/.local/share/cryoschem/uninstall.sh"
+          test ! -e "$HOME/.local/bin/cryoschem"
+          test -d "$HOME/Documents/CryoSchem"
+      - name: macOS bundle test
+        if: runner.os == 'macOS'
+        run: |
+          set -e
+          app=build/pkg/${{ matrix.target }}/CryoSchem.app
+          plutil -lint "$app/Contents/Info.plist"
+          bash -n "$app/Contents/MacOS/CryoSchem"
+          codesign --verify --verbose "$app"
+          "$app/Contents/MacOS/cryoschem-server" --version
+          npx tsx scripts/smoke-app.ts "$app/Contents/MacOS/cryoschem-server"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" release/CryoSchem-${{ matrix.target }}.dmg
+          test -d "$RUNNER_TEMP/dmg/CryoSchem.app" && test -L "$RUNNER_TEMP/dmg/Applications"
+          hdiutil detach "$RUNNER_TEMP/dmg"
 
   package:
-    needs: smoke
+    needs: [smoke, windows]
     runs-on: macos-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - uses: actions/download-artifact@v4
         with:
           name: unsigned
           path: release/
-      - name: Sign macOS binaries ad hoc, pack archives (zip/tar keep the executable bit)
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: release/
+      - name: macOS .dmg (CryoSchem.app, ad-hoc signed) and Linux archives with install.sh
+        run: npm run package:app -- macos-arm64 macos-x64 linux-x64 linux-arm64
+      - name: Collect release files
         run: |
           set -e
+          mkdir -p out
           cd release
-          chmod +x cryoschem-macos-* cryoschem-linux-*
-          for f in cryoschem-macos-*; do codesign --force --sign - "$f"; done
-          mkdir -p ../out
-          for f in cryoschem-macos-*; do zip -q "../out/$f.zip" "$f"; done
-          for f in cryoschem-linux-*; do tar -czf "../out/$f.tar.gz" "$f"; done
-          cp cryoschem-windows-x64.exe cryoschem-web.html ../out/
+          cp CryoSchem-Setup-windows-x64.exe cryoschem-windows-x64.exe cryoschem-web.html ../out/
+          cp CryoSchem-macos-*.dmg cryoschem-linux-*.tar.gz ../out/
           cp ../LICENSE ../out/LICENSE.txt
           cp ../THIRD-PARTY-NOTICES.md ../out/
           cd ../out && shasum -a 256 * > SHA256SUMS.txt && ls -la

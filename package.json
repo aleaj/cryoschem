@@ -39,6 +39,8 @@
     "check": "tsx scripts/check.ts",
     "notices": "tsx scripts/notices.ts",
     "build:app": "tsx scripts/build-app.ts",
+    "package:app": "tsx scripts/package-app.ts",
+    "icons": "tsx scripts/make-icons.ts",
     "site": "tsx scripts/build-site.ts"
   },
   "dependencies": {

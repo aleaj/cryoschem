@@ -4,6 +4,9 @@
  * (`bun build --compile`, fetched with npx, version pinned below), cross-compiling every target from one machine.
  * Targets: windows-x64, macos-arm64, macos-x64, linux-x64, linux-arm64, or `all`. Default: this machine.
  * Output: release/cryoschem-<target>[.exe].
+ * The Windows executable gets the CryoSchem icon and version info only when built on Windows (Bun's --windows-*
+ * flags are documented for Windows builds; the release workflow builds it on a Windows runner).
+ * Installers/bundles around these executables: scripts/package-app.ts.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -53,9 +56,16 @@ writeFileSync('build/app/entry.ts', [
 ].join('\n'));
 
 mkdirSync('release', { recursive: true });
+const winMeta = () => {
+  if (process.platform !== 'win32') { console.warn('Note: not on Windows, so the .exe keeps Bun\'s default icon.'); return []; }
+  run('npx', ['tsx', 'scripts/make-icons.ts']);
+  const v4 = (version.match(/^\d+\.\d+\.\d+/)?.[0] ?? '0.0.0') + '.0';
+  return ['--windows-icon=build/icons/cryoschem.ico', '--windows-title=CryoSchem', '--windows-description=CryoSchem', `--windows-version=${v4}`];
+};
 for (const t of targets) {
   const out = join('release', `cryoschem-${t}${t.startsWith('windows') ? '.exe' : ''}`);
   console.log(`\n→ ${out}`);
-  run('npx', ['--yes', BUN, 'build', 'build/app/entry.ts', '--compile', '--minify', `--target=${TARGETS[t]}`, `--outfile=${out}`]);
+  run('npx', ['--yes', BUN, 'build', 'build/app/entry.ts', '--compile', '--minify', `--target=${TARGETS[t]}`, `--outfile=${out}`,
+    ...(t.startsWith('windows') ? winMeta() : [])]);
 }
 console.log(`\nBuilt ${targets.length} executable(s) in release/ (CryoSchem ${version}).`);
