@@ -1,0 +1,45 @@
+1
+00:00:00,030 --> 00:00:01,990
+Where is the wiring of your fridge?
+
+2
+00:00:02,030 --> 00:00:04,157
+What changed since the last cooldown?
+
+3
+00:00:04,197 --> 00:00:07,957
+How much attenuation, how hot is the line,
+how much added noise?
+
+4
+00:00:07,997 --> 00:00:10,090
+How do you discuss it with your colleagues?
+
+5
+00:00:10,130 --> 00:00:12,840
+Which unit is that, and where is its datasheet?
+
+6
+00:00:12,967 --> 00:00:15,347
+CryoSchem maps every stage cleanly.
+
+7
+00:00:15,600 --> 00:00:17,505
+Compare against any baseline.
+
+8
+00:00:17,767 --> 00:00:20,523
+Estimate S-parameters, temperature, and noise.
+
+9
+00:00:20,767 --> 00:00:23,051
+Export sheets, figures, or JSON.
+
+10
+00:00:23,300 --> 00:00:25,318
+Attach serials and datasheets.
+
+11
+00:00:26,450 --> 00:00:29,022
+CryoSchem. Free, local, open source.
+

@@ -203,6 +203,24 @@ The alternative, the File System Access API, works without a server but only in 
 - Possible export to the `cryowire` spec format (https://cryowire.github.io/spec/), if that project fits.
   Its licence and tooling have not been checked yet.
 
+## v1.1 (planned)
+- **Dark mode.** A toggle with three settings: light, dark, or follow the system. The choice is stored per browser,
+  like the autosave. Starting point and work:
+  - The UI colours are already CSS variables in `src/styles.css` (`--ink`, `--bg`, `--panel`, `--line`, `--accent`,
+    …): add a dark set under `[data-theme="dark"]`. About 70 hard-coded colours in `styles.css`, `simPanel.css`,
+    `componentEditor.css` and `exportDialog.css` must first move to variables.
+  - Canvas: React Flow is forced to light (`forceColorMode="light"` in `App.tsx`, see v0.2); switch it with the theme.
+  - Symbols, wires, stage bands, category colours (`model/categories.ts`), cable material colours
+    (`model/materials.ts`) and tag colours: check the contrast on a dark background. Some colours probably need a dark
+    variant; the colours that carry meaning (wire style, materials) must stay distinguishable.
+  - Custom SVG symbols drawn by users in black would disappear on dark: draw `currentColor` or a light backing behind
+    them.
+  - **Export stays light**: SVG/PDF sheets, journal figures and Copy image are always black on white, whatever the
+    UI theme. The export dialog preview must show the light result.
+  - S-parameter, line-temperature and noise plots (`SimPanel`): axes, grid and trace colours per theme. Copied plots
+    stay light.
+  - Landing page (`site/`): optional `prefers-color-scheme: dark` styles; the hero diagram would need inverted strokes.
+
 ## Later
 - DC wiring details: pin-out per loom (pair → connector pins → device pad), per-pair resistance log at RT and at base,
   different cable material per segment (e.g. one material above 4 K, a superconducting one below) as separate cable parts.

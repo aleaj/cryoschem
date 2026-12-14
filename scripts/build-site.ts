@@ -20,4 +20,7 @@ const shots = join(root, 'docs', 'screenshots');
 cpSync(join(root, 'docs', 'logo.svg'), join(assets, 'logo.svg'));
 cpSync(join(shots, 'export-publication.svg'), join(assets, 'diagram.svg'));
 for (const f of ['editor.png', 'edit-setup.gif', 'export-dialog-publication.png']) cpSync(join(shots, f), join(assets, f));
+const video = join(root, 'docs', 'video');
+cpSync(join(video, 'cryoschem-intro-30s.mp4'), join(assets, 'cryoschem-intro-30s.mp4'));
+cpSync(join(video, 'poster.jpg'), join(assets, 'intro-poster.jpg'));
 console.log(`site built in ${out} (demo at ${base}app/)`);

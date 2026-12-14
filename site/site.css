@@ -82,6 +82,10 @@ h1 {
 .diagram.anim .pop.on { opacity: 1; }
 .diagram .pulse { fill: none; stroke-linecap: round; pointer-events: none; }
 
+.intro { text-align: center; padding: 70px 0 0; }
+.intro .video { max-width: 960px; margin: 0 auto; }
+.intro video { width: 100%; height: auto; display: block; background: #000; }
+
 .features { padding: 90px 0 30px; }
 .feature {
   display: grid; grid-template-columns: 5fr 7fr; gap: clamp(28px, 5vw, 70px); align-items: center;
