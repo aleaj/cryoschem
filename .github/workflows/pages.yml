@@ -1,4 +1,4 @@
-# The web demo on GitHub Pages (https://aleaj.github.io/cryoschem/). Static: attaching PDFs needs the app.
+# GitHub Pages: landing page (site/) at https://aleaj.github.io/cryoschem/, web demo at /cryoschem/app/. Static: attaching PDFs needs the app.
 name: Pages
 on:
   push:
@@ -24,9 +24,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx vite build --base=/cryoschem/
+      - run: npm run site
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: build/site
       - id: deploy
         uses: actions/deploy-pages@v4

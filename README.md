@@ -8,8 +8,10 @@ through 50 K, 4 K, Still and CP to the mixing chamber. Each element can be gener
 catalogue part (with datasheet) or one physical unit (serial number, measured S-parameters). The diagram exports as a
 lab wall sheet (A4/A3) or as a journal figure (SVG and vector PDF).
 
-It runs on your computer in any browser; no account, no cloud. **[Try the web demo](https://aleaj.github.io/cryoschem/)**
+It runs on your computer in any browser; no account, no cloud. **[Try the web demo](https://aleaj.github.io/cryoschem/app/)**
 or **[download the app](https://github.com/aleaj/cryoschem/releases/latest)** (Windows, macOS, Linux; no install).
+
+Website: https://aleaj.github.io/cryoschem/
 
 ![Editor with the example setup: palette, stage bands, tagged lines and the inspector](docs/screenshots/editor.png)
 
@@ -74,7 +76,7 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
 | ![Right-click menu with tags](docs/screenshots/context-menu.png) | ![RT instruments, OPX+/Octave, VNA and DC looms above the fridge](docs/screenshots/rt-instruments.png) |
 
 ## Quick start
-**Try it:** open the [web demo](https://aleaj.github.io/cryoschem/). Everything works except attaching PDFs; your work
+**Try it:** open the [web demo](https://aleaj.github.io/cryoschem/app/). Everything works except attaching PDFs; your work
 is kept in that browser (use **Save** to keep a file).
 
 **Use it:** download the app for your system from the [latest release](https://github.com/aleaj/cryoschem/releases/latest)

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CryoSchem: wiring diagrams for dilution refrigerators</title>
+  <meta name="description" content="Free, open-source editor for dilution-refrigerator wiring diagrams: RF and DC lines through the fridge stages, parts with datasheets, SVG/PDF export. Runs locally on Windows, macOS and Linux.">
+  <meta property="og:title" content="CryoSchem">
+  <meta property="og:description" content="Wiring diagrams for dilution refrigerators. Free and open source.">
+  <meta property="og:image" content="assets/editor.png">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="22" height="22">CryoSchem</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/aleaj/cryoschem">GitHub</a>
+      <a class="btn btn-small" href="app/">Try the demo</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">RT <span>→</span> 50 K <span>→</span> 4 K <span>→</span> Still <span>→</span> CP <span>→</span> MXC</p>
+      <h1>Wiring diagrams for <br>dilution refrigerators.</h1>
+      <p class="lead">Draw every RF and DC line through the fridge stages, keep the parts, serial numbers and datasheets
+        with them, and export a lab sheet or a journal figure.</p>
+      <div class="cta">
+        <a class="btn" href="app/">Try the demo</a>
+        <a class="btn btn-ghost" href="#download" id="cta-download">Download</a>
+      </div>
+      <p class="mobile-note">The editor is made for a computer with a mouse. On a phone you can look around, but editing is impractical.</p>
+      <p class="fine">Free and open source (MIT) · runs on your computer · no account</p>
+      <figure class="diagram" id="hero-diagram" aria-label="Example wiring diagram exported from CryoSchem">
+        <img src="assets/diagram.svg" alt="Example wiring diagram: input, output and drive lines from room temperature to the mixing chamber" class="diagram-fallback">
+      </figure>
+      <p class="scroll-hint">← swipe to see the whole diagram →</p>
+      <p class="caption">The example setup, exported as a publication figure (SVG, 183 mm wide).</p>
+    </section>
+
+    <section class="features" id="features">
+      <div class="feature reveal">
+        <div class="text">
+          <h2>Drag, drop, wire.</h2>
+          <p>Drop attenuators, filters, isolators, HEMTs, TWPA-type amplifiers, switches and samples onto the stage bands
+            and wire them port to port. <em>Tidy</em> lays the setup out and routes wires orthogonally, in separate tracks,
+            keeping the line order.</p>
+        </div>
+        <div class="media frame"><img loading="lazy" src="assets/edit-setup.gif" alt="Animation: dropping parts, wiring them and setting an attenuation" width="960"></div>
+      </div>
+
+      <div class="feature reveal flip">
+        <div class="text">
+          <h2>Generic, part, unit.</h2>
+          <p>An element can be a generic type (“20 dB attenuator”), a catalogue part with datasheet and vendor Touchstone
+            file, or one physical unit with its serial number and measured S-parameters. Drop a datasheet PDF onto an
+            element to keep it with the part.</p>
+        </div>
+        <div class="media frame"><img loading="lazy" src="assets/editor.png" alt="Editor with palette, stage bands, lines and the inspector" width="1600" height="950"></div>
+      </div>
+
+      <div class="feature reveal">
+        <div class="text">
+          <h2>From the wall to the paper.</h2>
+          <p>Export a detailed A4/A3 lab sheet with legend, parts table and title block, or a monochrome figure at an exact
+            journal column width. SVG and vector PDF.</p>
+        </div>
+        <div class="media frame"><img loading="lazy" src="assets/export-dialog-publication.png" alt="Export dialog with a publication figure preview"></div>
+      </div>
+
+      <div class="grid reveal">
+        <div class="card">
+          <h3>Simulation <span class="tag">experimental</span></h3>
+          <p>|S21| between any two ports, line temperature at the end of an input line, added noise of an output chain.
+            Measured Touchstone data replace the generic models.</p>
+        </div>
+        <div class="card">
+          <h3>Git-friendly</h3>
+          <p>A setup is one JSON file with stable ids and deterministic order, so it diffs cleanly. Moving elements is not
+            counted as a hardware change.</p>
+        </div>
+        <div class="card">
+          <h3>Room-temperature side</h3>
+          <p>VNA, OPX+ and Octave, signal sources, mixers, DC sources and twisted-pair looms, wired to the fridge lines
+            in the same diagram.</p>
+        </div>
+        <div class="card">
+          <h3>Local first</h3>
+          <p>Your setups and PDFs stay on your computer. The app serves the editor on 127.0.0.1 only.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="download reveal" id="download">
+      <h2>Download</h2>
+      <p class="lead">One file, nothing to install. It opens CryoSchem in your browser.</p>
+      <div class="os">
+        <a class="os-card" data-os="windows" href="https://github.com/aleaj/cryoschem/releases/latest/download/cryoschem-windows-x64.exe">
+          <strong>Windows</strong><span>x64 · .exe</span>
+        </a>
+        <a class="os-card" data-os="mac" href="https://github.com/aleaj/cryoschem/releases/latest/download/cryoschem-macos-arm64.zip">
+          <strong>macOS</strong><span>Apple Silicon · .zip</span>
+        </a>
+        <a class="os-card" data-os="mac-intel" href="https://github.com/aleaj/cryoschem/releases/latest/download/cryoschem-macos-x64.zip">
+          <strong>macOS</strong><span>Intel · .zip</span>
+        </a>
+        <a class="os-card" data-os="linux" href="https://github.com/aleaj/cryoschem/releases/latest/download/cryoschem-linux-x64.tar.gz">
+          <strong>Linux</strong><span>x64 · .tar.gz</span>
+        </a>
+      </div>
+      <p class="fine">The files are not signed by Microsoft or notarised by Apple, so the first start shows a warning.
+        See <a href="https://github.com/aleaj/cryoschem#quick-start">Quick start</a> for each system,
+        <a href="https://github.com/aleaj/cryoschem/releases/latest">all files</a> (Linux arm64, single HTML file, checksums),
+        or run it <a href="https://github.com/aleaj/cryoschem#quick-start">from source</a>.</p>
+    </section>
+  </main>
+
+  <footer>
+    <span>CryoSchem · MIT licence · © 2026 Alejandro Andrés Juanes</span>
+    <span><a href="https://github.com/aleaj/cryoschem">Source</a> · <a href="https://github.com/aleaj/cryoschem/blob/main/CITATION.cff">Cite</a> · <a href="https://github.com/aleaj/cryoschem/issues">Issues</a></span>
+  </footer>
+
+  <script src="site.js" defer></script>
+</body>
+</html>

@@ -209,6 +209,11 @@ The alternative, the File System Access API, works without a server but only in 
 - Passive heat load per stage for coax and DC wiring. Needs sourced thermal-conductivity integrals for each material;
   values must come from a cited source, not defaults.
 - Create a component type from a Touchstone file (N ports from the file, the file attached to a new part).
+- Phone and iPad version. On a phone-sized screen today, the palette and inspector take the full width, leaving no room
+  for the canvas. Adding parts relies on HTML5 drag-and-drop, which mobile browsers generally do not support for this.
+  First step: a view-only mode for small screens (open a setup, pan/zoom, tap an element to see its details). Then touch
+  editing for tablets: tap-to-place from the palette instead of drag-and-drop, larger port handles, and the inspector
+  as a bottom sheet. The landing page already works on phones (checked in phone emulation, 2026-12-14).
 
 ## Known limitations / to check
 - Unnamed ports are labelled with their id only on elements with more than three ports. Long port names are
