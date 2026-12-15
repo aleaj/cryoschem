@@ -83,11 +83,10 @@ add({ id: 'out3-iso', type: 'isolator', line: 'out3', stage: 'MXC', flip: true, 
 add({ id: 'out3-iso2', type: 'isolator2', part: 'iso2-4-12', line: 'out3', stage: 'MXC', flip: true, x: COL.out3, y: ROW.m3 });
 chain(['out3-rt', 'out3-hemt', 'out3-a0', 'out3-iso', 'out3-iso2']);
 
-add({ id: 'cpl1', type: 'coupler', stage: 'MXC', params: { couplingDb: 20 }, x: COL.in3 + 85, y: ROW.m5 });
-add({ id: 'term1', type: 'termination', stage: 'MXC', x: COL.in3 + 20, y: ROW.m4 });
+// iso port terminated with 50 Ω directly at the coupler (terminatedPorts), as usually drawn
+add({ id: 'cpl1', type: 'coupler', stage: 'MXC', params: { couplingDb: 20 }, terminatedPorts: ['iso'], x: COL.in3 + 85, y: ROW.m5 });
 add({ id: 'sw2', type: 'switch', label: 'SW2', stage: 'MXC', params: { throws: 6 }, x: COL.in3 + 85, y: ROW.m6 });
 wire('in3-ecco', '2', 'cpl1', 'cpl');
-wire('cpl1', 'iso', 'term1', 'p');
 wire('cpl1', 'out', 'out3-iso2', '1');
 wire('cpl1', 'in', 'sw2', 'com');
 
@@ -98,11 +97,10 @@ att('drive2-astill', 'drive2', 'Still', 10, COL.drive2, ROW.still);
 add({ id: 'drive2-lpf', type: 'lowpass', part: 'lpf-12', line: 'drive2', stage: 'MXC', x: COL.drive2, y: ROW.m1 });
 add({ id: 'drive2-ecco', type: 'eccosorb', line: 'drive2', stage: 'MXC', x: COL.drive2, y: ROW.m2 });
 chain(['drive2-rt', 'drive2-a4k', 'drive2-astill', 'drive2-lpf', 'drive2-ecco']);
-add({ id: 'cpl2', type: 'coupler', stage: 'MXC', params: { couplingDb: 20 }, x: COL.drive2 - 20, y: ROW.m5 + 30 });
-add({ id: 'term2', type: 'termination', stage: 'MXC', x: COL.drive2 - 80, y: ROW.m4 + 20 });
-add({ id: 'sample', type: 'device', label: 'Sample A', stage: 'MXC', params: { ports: 1 }, x: COL.drive2 - 20, y: ROW.m7 });
+// right of the Drive 2 column: the drive enters cpl (left side) from the left; in (x + 8.8) straight above the sample
+add({ id: 'cpl2', type: 'coupler', stage: 'MXC', params: { couplingDb: 20 }, terminatedPorts: ['iso'], x: COL.drive2 + 71.2, y: ROW.m5 + 30 });
+add({ id: 'sample', type: 'device', label: 'Sample A', stage: 'MXC', params: { ports: 1 }, x: COL.drive2 + 80, y: ROW.m7 });
 wire('drive2-ecco', '2', 'cpl2', 'cpl');
-wire('cpl2', 'iso', 'term2', 'p');
 wire('cpl2', 'in', 'sample', '1');
 wire('cpl2', 'out', 'sw2', '5');
 

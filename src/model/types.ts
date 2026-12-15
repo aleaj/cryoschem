@@ -211,6 +211,13 @@ export interface Instance {
    * outputs. Display only: the ports still exist in the type, and a port with a wire is always drawn (portsOf).
    */
   hiddenPorts?: string[];
+  /**
+   * RF ports of this unit closed with a 50 Ω termination mounted directly on the port (ids, sorted; omitted when
+   * empty), drawn as a small load cap at the port instead of a separate termination element and wire. A hardware
+   * change in the diff. A terminated port takes no wire (model/validate.ts); the simulation loads it like the
+   * `termination` type (model/terminations.ts, sim/solve.ts). A terminated port is always drawn (never hidden).
+   */
+  terminatedPorts?: string[];
   measured?: MeasuredData;
   /** Documents of this physical unit (e.g. a calibration report), or of an element without a part. Omitted when empty. */
   attachments?: Attachment[];

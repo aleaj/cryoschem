@@ -1,9 +1,9 @@
 import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import { createContext, memo, useContext, useEffect, useRef, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
-import { cornerDragScale, estLabelWidth, PORT_LABEL_FONT, scaleAnchored, type PortLabelPlacement } from '../layout/geometry';
+import { cornerDragScale, estLabelWidth, PORT_LABEL_FONT, scaleAnchored, TERM_GLYPH, terminationReach, type PortLabelPlacement, type TerminationGlyph } from '../layout/geometry';
 import type { PortDef, Setup } from '../model/types';
 import type { ChangeKind } from '../model/diff';
-import { SymbolSvg } from '../symbols/Symbol';
+import { SymbolSvg, TerminationMark } from '../symbols/Symbol';
 
 /**
  * Diameter of a port handle (screen-independent canvas px). Handles are centred on the node border, so React
@@ -32,6 +32,8 @@ export interface ComponentNodeData extends Record<string, unknown> {
   handles?: PortDef[];
   /** Port names and where to write them (layout/geometry.ts portLabelLayout). */
   portLabels?: PortLabelPlacement[];
+  /** 50 Ω terminations on ports, placed frame (layout/geometry.ts terminationGlyphs); undefined when none. */
+  terminations?: TerminationGlyph[];
   title?: string;
   summary: string;
   partName?: string;
@@ -69,6 +71,15 @@ function PortLabels({ labels, width, height }: { labels: PortLabelPlacement[]; w
           className={l.inside ? 'plabel inside' : 'plabel'}
           transform={l.rotate ? `rotate(${l.rotate} ${l.x} ${l.y})` : undefined}>{l.text}</text>
       ))}
+    </svg>
+  );
+}
+
+/** 50 Ω termination marks on ports, drawn outside the box (same glyph and placement as the exporter). */
+function TerminationMarks({ glyphs, width, height }: { glyphs: TerminationGlyph[]; width: number; height: number }) {
+  return (
+    <svg className="tmarks" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden>
+      {glyphs.map((g) => <TerminationMark key={g.port} side={g.side} x={g.x} y={g.y} k={g.k} dims={TERM_GLYPH} />)}
     </svg>
   );
 }
@@ -156,19 +167,28 @@ export const ComponentNode = memo(function ComponentNode({ id, data, selected }:
   const H = data.height ?? 44;
   const labels = data.portLabels ?? [];
   // Names written outside on the right side push the element's text label further right.
-  const rightText = Math.max(0, ...labels.filter((l) => !l.inside && l.side === 'right' && !l.rotate).map((l) => estLabelWidth(l.text) + 3));
+  const terms = data.terminations ?? [];
+  const termRight = terminationReach(terms, 'right');
+  // (a name starts 2.5 right of the box, or past a termination glyph: geometry.portLabelLayout)
+  const rightText = Math.max(termRight ? termRight + 2 : 0, ...labels.filter((l) => !l.inside && l.side === 'right' && !l.rotate).map((l) => l.x - data.width + estLabelWidth(l.text) + 0.5));
+  const terminated = new Set(terms.map((g) => g.port));
   const style = { width: data.width, height: H, '--port-handle': `${PORT_HANDLE_PX}px`, ...(data.color ? { '--node-ink': data.color } : {}) } as CSSProperties;
   return (
     <div className={cls} style={style}>
       {symbolIn(data, H)}
+      {terms.length > 0 && <TerminationMarks glyphs={terms} width={data.width} height={H} />}
       {labels.length > 0 && <PortLabels labels={labels} width={data.width} height={H} />}
       {(data.handles ?? data.ports).map((p) => {
         const side = data.handles ? p.side : data.flip ? FLIPPED[p.side] : p.side;
         const off = `${(p.offset ?? 0.5) * 100}%`;
         const pos = side === 'top' || side === 'bottom' ? { left: off } : { top: off };
-        return (
-          <Handle key={p.id} id={p.id} type="source" position={SIDE[side]} style={pos} className="port"
-            title={p.label ? `${p.label} (port ${p.id})` : `port ${p.id}`} />
+        const name = p.label ? `${p.label} (port ${p.id})` : `port ${p.id}`;
+        // A terminated port takes no wire (model/terminations.ts); it can still be picked in simulation mode (click).
+        return terminated.has(p.id) ? (
+          <Handle key={p.id} id={p.id} type="source" position={SIDE[side]} style={pos} className="port terminated"
+            isConnectable={false} title={`${name}: 50 Ω termination (remove it to wire this port)`} />
+        ) : (
+          <Handle key={p.id} id={p.id} type="source" position={SIDE[side]} style={pos} className="port" title={name} />
         );
       })}
       <div className="clabel" style={rightText ? { left: `calc(100% + ${6 + rightText}px)` } : undefined}>

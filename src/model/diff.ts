@@ -13,12 +13,17 @@ export interface SetupDiff {
 /**
  * Fields that count as a physical change. Position-only moves are layout, not hardware. Setup-level presentation
  * (Setup.tags and the `tags` of elements and wires, Setup.categories colours, Setup.materials wire colours, stage band heights) is not compared at all. Attachments
- * (datasheets) count like notes: documentation of the element.
+ * (datasheets) count like notes: documentation of the element. A 50 Ω termination on a port (terminatedPorts) is
+ * hardware, like a termination element and its wire.
  */
-const COMPONENT_FIELDS: (keyof Instance)[] = ['type', 'part', 'serial', 'stage', 'line', 'flip', 'params', 'portLabels', 'measured', 'attachments', 'label', 'notes'];
+const COMPONENT_FIELDS: (keyof Instance)[] = ['type', 'part', 'serial', 'stage', 'line', 'flip', 'params', 'portLabels', 'terminatedPorts', 'measured', 'attachments', 'label', 'notes'];
 
 /** Key-order-independent comparison ({a, b} equals {b, a}). */
 const same = (a: unknown, b: unknown) => JSON.stringify(sortKeys(a ?? null)) === JSON.stringify(sortKeys(b ?? null));
+
+/** A field as compared: terminated ports as a set (sorted, empty = absent); everything else as stored. */
+const fieldOf = (c: Instance, f: keyof Instance): unknown =>
+  f === 'terminatedPorts' ? (c.terminatedPorts?.length ? [...new Set(c.terminatedPorts)].sort() : undefined) : c[f];
 
 const connKey = (c: Connection) => {
   const a = `${c.from.component}.${c.from.port}`;
@@ -38,7 +43,7 @@ export function diffSetups(before: Setup, after: Setup): SetupDiff {
     const b = bc.get(id);
     if (!b) { out.components[id] = { kind: 'added' }; continue; }
     const fields = COMPONENT_FIELDS
-      .filter((f) => !same(b[f], a[f]))
+      .filter((f) => !same(fieldOf(b, f), fieldOf(a, f)))
       .map((f) => ({ field: f, before: b[f], after: a[f] }));
     if (fields.length) out.components[id] = { kind: 'changed', fields };
   }

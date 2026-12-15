@@ -48,6 +48,7 @@
     "@xyflow/react": "^13.0.3",
     "@xyflow/system": "1.0.1",
     "jspdf": "^4.2.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "svg2pdf.js": "^2.9.0"

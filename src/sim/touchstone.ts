@@ -66,8 +66,42 @@ export function parseTouchstone(text: string, nPorts: number): Network {
   return { nPorts, z0, freqHz, s };
 }
 
-/** Number of ports from a file name like "foo.s2p". */
+/** Number of ports from a file name like "foo.s2p" (undefined for no match or N = 0). */
 export function portsFromFilename(name: string): number | undefined {
   const m = /\.s(\d+)p$/i.exec(name);
-  return m ? Number(m[1]) : undefined;
+  return m && Number(m[1]) > 0 ? Number(m[1]) : undefined;
+}
+
+/**
+ * Stricter check than parseTouchstone, for a file about to be attached: does the data section fit an N-port file?
+ * parseTouchstone reads N-port blocks from the stream of numbers and ignores what is left over, so a 2-port file
+ * named .s1p would "parse" into nonsense. Checked here: for N ≤ 2 the first data line holds at most one frequency
+ * point (3 or 9 numbers; wrapped lines are allowed), and a .s2p whose first line has exactly 3 numbers is taken for a
+ * 1-port file; for N ≠ 2 no numbers are left over and the frequencies increase strictly (for N = 2 a decreasing
+ * frequency starts the noise block, which parseTouchstone handles).
+ * Returns a readable problem, or undefined when the shape fits.
+ */
+export function touchstoneShapeProblem(text: string, nPorts: number): string | undefined {
+  const per = 1 + 2 * nPorts * nPorts;
+  let first: number | undefined;
+  let count = 0;
+  const freqs: number[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.split('!')[0].trim();
+    if (!line || line.startsWith('#') || line.startsWith('[')) continue;
+    const toks = line.split(/\s+/);
+    first ??= toks.length;
+    for (const t of toks) { if (count % per === 0) freqs.push(Number(t)); count++; }
+  }
+  if (first === undefined) return 'no data lines';
+  if ((nPorts <= 2 && first > per) || (nPorts === 2 && first === 3)) {
+    return `the first data line has ${first} numbers; a ${nPorts}-port file has ${per} per frequency (1 + 2 × ${nPorts}²). Is the file name (.s${nPorts}p) right?`;
+  }
+  if (nPorts !== 2) {
+    if (count % per !== 0) return `${count} numbers in the data section is not a whole number of ${nPorts}-port frequency points (${per} numbers each). Is the file name (.s${nPorts}p) right?`;
+    for (let i = 1; i < freqs.length; i++) {
+      if (!(freqs[i] > freqs[i - 1])) return `frequencies do not increase (point ${i + 1}). Is the file name (.s${nPorts}p) right?`;
+    }
+  }
+  return undefined;
 }

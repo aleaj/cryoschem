@@ -55,6 +55,7 @@ What is in the network:
 | Every element, every port | return loss **−20 dB** (\|S_ii\| = 0.1), real (phase 0) |
 | Every wire (connector pair) | insertion loss **0.1 dB**, matched |
 | Unconnected ports | terminated with −20 dB return loss |
+| Port with a 50 Ω termination on it (`terminatedPorts`) | loaded like a termination element: −20 dB return loss (the connector loss of a wire to a separate termination is left out). Because unconnected ports are loaded the same way, the S-parameters do not change when a free port is ticked as terminated; the tick records the hardware. Listed in the element's notes |
 | Attenuator | −A dB, flat, reciprocal |
 | Isolator | 0 dB forward, −20 dB reverse |
 | Dual-junction isolator | 0 dB forward, −40 dB reverse |
@@ -66,6 +67,7 @@ What is in the network:
 | Band-pass filter | ideal brick wall: 0 dB inside fMin–fMax, **−60 dB** outside (reflective) |
 | Eccosorb filter | **0.1 dB**, frequency independent (placeholder; real loss depends strongly on material, length and frequency) |
 | Termination | −20 dB return loss |
+| Heated load with thermometer (`rfthermometer`) | matched 50 Ω load like the termination (−20 dB return loss); its temperature is not used by the simulation |
 | Sample / device | all ports open (Γ = +1); pairs listed in "Through connections" are ideal thrus |
 
 **Outside the band** (fMin–fMax) of isolators, circulators and amplifiers: isolation and gain taper linearly in

@@ -213,6 +213,9 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 
 /* port names (SVG text over the node box; positions from layout/geometry.ts portLabelLayout) */
 .plabels { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+/* 50 Ω terminations on ports (drawn outside the box, in the symbol colour); their port handles take no wire. */
+.tmarks { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.react-flow__handle.port.terminated { cursor: not-allowed; }
 .plabel { fill: var(--ink2); font-family: inherit; }
 .plabel.inside { fill: var(--ink); }
 .cnode.sel .plabel { fill: var(--accent); }
@@ -359,6 +362,25 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .dsf-dialog h3 { margin: 0 0 8px; font-size: 15px; }
 .dsf-dialog label { display: block; margin-top: 8px; }
 .dsf-actions { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; }
+/* Inspector areas accepting dropped files (DropZone.tsx) */
+.dropzone { border-radius: 6px; outline: 1px dashed transparent; outline-offset: 2px; }
+.dropzone.over { outline-color: var(--accent); background: rgba(37, 99, 235, .06); }
+.dropzone .drop-ok { color: #065f46; cursor: pointer; }
+.dropzone .error { cursor: pointer; }
+/* "Fill from PDF" review dialog (PdfFillDialog.tsx) */
+.pf-dialog { width: min(900px, 94vw); max-height: 88vh; display: flex; flex-direction: column; }
+.pf-files { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; }
+.pf-target { margin: 4px 0 6px; }
+.pf-target label { display: inline; margin-right: 10px; }
+.pf-scroll { overflow: auto; min-height: 0; flex: 1; border: 1px solid #e2e8f0; border-radius: 6px; }
+.pf-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pf-table th { position: sticky; top: 0; background: #f8fafc; text-align: left; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid #e2e8f0; }
+.pf-table td { padding: 4px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+.pf-table tr.on td { background: rgba(37, 99, 235, .06); }
+.pf-val input { width: 9em; }
+.pf-val .unit { margin-left: 4px; color: #64748b; }
+.pf-note { color: #92400e; }
+.pf-snippet { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: #334155; white-space: pre-wrap; word-break: break-word; }
 .canvas.sim-mode .react-flow__handle { box-shadow: 0 0 0 3px rgba(220, 38, 38, .25); }
 .sim-banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20; background: #fff7ed;
   border: 1px solid #fdba74; border-radius: 6px; padding: 6px 10px; font-size: 12.5px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }

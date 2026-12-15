@@ -117,6 +117,14 @@ const numbered = (n: number, id: string, label: string): PortSpec[] =>
   Array.from({ length: n }, (_, i) => [`${id}${i + 1}`, `${label}${i + 1}`]);
 
 const modelParam = { key: 'model', label: 'Model', kind: 'text' as const, default: '' };
+
+/** Descriptive parameters of the thermometers (left blank to fill in). */
+const thermometerParams = [
+  { key: 'sensor', label: 'Sensor type', kind: 'text' as const, default: '' },
+  { key: 'calibration', label: 'Calibration (curve / file / date)', kind: 'text' as const, default: '' },
+  { key: 'range', label: 'Calibrated range', kind: 'text' as const, default: '' },
+  { key: 'readout', label: 'Readout (bridge / channel)', kind: 'text' as const, default: '' },
+];
 const channelsParam = { key: 'channels', label: 'Channels', kind: 'number' as const, default: 1 };
 
 /**
@@ -472,14 +480,20 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
   },
   {
     id: 'coupler', name: 'Directional coupler', category: 'Routing', symbol: 'coupler',
+    // Mirror-symmetric top ↔ bottom: main line in (bottom, 0.7) → out (top, 0.7); the coupled line is a U beside it
+    // whose ends leave on the left, iso next to out (0.3) and cpl next to in (0.7). (Version 1.0 had cpl on the left
+    // at 0.5 and iso on top at 0.25; the ids are unchanged, so old files keep their wires: a layout change only.)
     ports: () => [
       { id: 'out', label: 'out', side: 'top', offset: 0.7 },
-      { id: 'iso', label: 'iso', side: 'top', offset: 0.25 },
+      { id: 'iso', label: 'iso', side: 'left', offset: 0.3 },
       { id: 'in', label: 'in', side: 'bottom', offset: 0.7 },
-      { id: 'cpl', label: 'cpl', side: 'left' },
+      { id: 'cpl', label: 'cpl', side: 'left', offset: 0.7 },
     ],
     params: [{ key: 'couplingDb', label: 'Coupling', unit: 'dB', kind: 'number', default: 20 }],
     sim: { kind: 'none' },
+    description: 'Directional coupler. Main line in (bottom) → out (top); the coupled line runs parallel to it, with the '
+      + 'coupled port cpl next to in (bottom) and the isolated port iso next to out (top). A wave entering in is coupled '
+      + 'to cpl; a drive fed into cpl leaves through in.',
   },
   {
     id: 'dcblock', name: 'DC block', category: 'Routing', symbol: 'dcblock',
@@ -573,17 +587,24 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
       + 'magnet at the sample. (Before pins: one twisted-pair port "pair", see model/migrate.ts.)',
   },
   {
-    id: 'thermometer', name: 'Thermometer (temperature calibration)', category: 'Thermometry', symbol: 'thermometer',
+    id: 'rfthermometer', name: 'Heated load with thermometer (noise calibration)', category: 'Thermometry', symbol: 'rfthermometer',
+    ports: () => [{ id: 'p', side: 'top', offset: 0.6 }],
+    params: thermometerParams,
+    sim: { kind: 'termination' },
+    description: 'Temperature-controlled 50 Ω load (resistor on a heater, with a thermometer) used to calibrate the noise '
+      + 'temperature of an amplification chain, e.g. through a switch port. One RF port p (top). Simulated as a matched '
+      + 'load like the 50 Ω termination; its temperature is not used by the simulation. Sensor, calibration and readout '
+      + 'are left blank to fill in.',
+  },
+  {
+    // Id "thermometer" kept from version 1.0 (existing files): it is the DC resistance sensor.
+    id: 'thermometer', name: 'Resistance thermometer (DC sensor)', category: 'Thermometry', symbol: 'thermometer',
     ports: () => pinPairs('top', [[['a'], ['b']]]),
-    params: [
-      { key: 'sensor', label: 'Sensor type', kind: 'text', default: '' },
-      { key: 'calibration', label: 'Calibration (curve / file / date)', kind: 'text', default: '' },
-      { key: 'range', label: 'Calibrated range', kind: 'text', default: '' },
-      { key: 'readout', label: 'Readout (bridge / channel)', kind: 'text', default: '' },
-    ],
+    params: thermometerParams,
     sim: { kind: 'none' },
-    description: 'Resistance thermometer used for temperature calibration (e.g. at the sample or a plate). Two DC '
-      + 'terminals a, b (top), each wired to a breakout pin; sensor, calibration and readout are left blank to fill in.',
+    description: 'Resistance thermometer (e.g. at the sample or a plate), read out over DC wiring. Two DC terminals a, b '
+      + '(top), each wired to a breakout pin; sensor, calibration and readout are left blank to fill in. For a '
+      + 'calibration point in a microwave line use "Thermometer on RF line".',
   },
 ];
 

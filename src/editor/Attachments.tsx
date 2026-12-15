@@ -1,26 +1,19 @@
 /**
  * PDF attachments of an element (inspector body): its part's documents and its own, each with open / download /
- * remove and a move between part and unit. "Attach PDF…" and dropping a file on the list are the alternatives to
- * dropping a PDF on the element on the canvas. The files are stored in the project's datasheets/ folder through the
- * local server (datasheetApi.ts); the setup keeps only the path. Every setup change is one undo step.
+ * read values / remove and a move between part and unit. "Attach PDF…" and dropping a file on the list are the
+ * alternatives to dropping a PDF on the element on the canvas (fileDrop.ts; a Touchstone file dropped here becomes the
+ * unit's measured S-parameters, as on the canvas). The files are stored in the project's datasheets/ folder through
+ * the local server (datasheetApi.ts); the setup keeps only the path. Every setup change is one undo step.
  */
-import { useEffect, useState, type DragEvent } from 'react';
-import {
-  addAttachment, elementAttachments, formatBytes, isPdf, isStored, moveAttachment, pdfBytes, removeAttachment, type AttachTarget,
-} from '../model/attachments';
+import { useEffect, useState } from 'react';
+import { elementAttachments, formatBytes, isStored, moveAttachment, pdfBytes, removeAttachment, type AttachTarget } from '../model/attachments';
 import type { Attachment, Instance, Setup } from '../model/types';
 import { checkFile, datasheetServer, datasheetUrl, dirFor, fetchStored, NEEDS_SERVER, storePdf, type FileStatus } from './datasheetApi';
+import { DropZone } from './DropZone';
+import { dropFiles, pickFiles } from './fileDrop';
+import { openPdfFill, PDF_TEXT_AVAILABLE } from './pdfFillStore';
 
 type Update = (fn: (s: Setup) => Setup, coalesce?: string) => void;
-
-function pickFiles(accept: string): Promise<File[]> {
-  return new Promise((resolve) => {
-    const i = document.createElement('input');
-    i.type = 'file'; i.accept = accept; i.multiple = true;
-    i.onchange = () => resolve(Array.from(i.files ?? []));
-    i.click();
-  });
-}
 
 /** Where to open / download an attachment: the served file, or a blob URL for an embedded legacy PDF. */
 function urlOf(setup: Setup, a: Attachment): { url: string; revoke: boolean } | undefined {
@@ -45,36 +38,6 @@ async function openPdf(setup: Setup, a: Attachment, download: boolean) {
   if (u.revoke) setTimeout(() => URL.revokeObjectURL(u.url), 60_000);
 }
 
-/** Read files and sort them into PDFs (by the %PDF header, not the name) and others. */
-export async function readPdfs(files: File[]): Promise<{ ok: { name: string; bytes: Uint8Array }[]; bad: string[] }> {
-  const ok: { name: string; bytes: Uint8Array }[] = [], bad: string[] = [];
-  for (const f of files) {
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    if (isPdf(bytes)) ok.push({ name: f.name, bytes }); else bad.push(f.name);
-  }
-  return { ok, bad };
-}
-
-/**
- * Validate files, store the PDFs in the datasheets folder and attach them to `where` in one undo step.
- * `message` is for the user; `attached` lists "name (size)".
- */
-export async function attachFilesTo(update: Update, where: AttachTarget, files: File[]): Promise<{ ok: boolean; attached: string[]; message?: string }> {
-  if (!(await datasheetServer(true))) return { ok: false, attached: [], message: `${NEEDS_SERVER} Not attached.` };
-  const { ok, bad } = await readPdfs(files);
-  const atts: Attachment[] = [], errs: string[] = [];
-  for (const f of ok) {
-    try {
-      const r = await storePdf(dirFor(where), f.name, f.bytes);
-      atts.push({ file: r.file, name: f.name, bytes: r.bytes, sha256: r.sha256 });
-    } catch (e) { errs.push((e as Error).message); }
-  }
-  if (atts.length) update((s) => atts.reduce((acc, a) => addAttachment(acc, where, a), s));
-  const msgs = [...errs];
-  if (bad.length) msgs.push(`Not a PDF (no %PDF header), not attached: ${bad.join(', ')}.`);
-  return { ok: !msgs.length, attached: atts.map((a) => `${a.name} (${formatBytes(a.bytes)})`), message: msgs.join(' ') || undefined };
-}
-
 /** File status of the stored attachments (HEAD requests; re-run when the list of paths changes). */
 function useStatus(files: string[]): Record<string, FileStatus> {
   const [st, setSt] = useState<Record<string, FileStatus>>({});
@@ -97,7 +60,6 @@ export function AttachmentList({ setup, inst, update }: { setup: Setup; inst: In
   const part = inst.part ? setup.parts.find((p) => p.id === inst.part) : undefined;
   const { part: onPart, unit: onUnit } = elementAttachments(inst, setup);
   const [msg, setMsg] = useState<string>();
-  const [over, setOver] = useState(false);
   const [server, setServer] = useState<boolean>();
   useEffect(() => { let live = true; datasheetServer().then((v) => { if (live) setServer(v); }); return () => { live = false; }; }, []);
   const status = useStatus([...onPart, ...onUnit].filter(isStored).map((a) => a.file));
@@ -106,14 +68,14 @@ export function AttachmentList({ setup, inst, update }: { setup: Setup; inst: In
   const defaultT = partT ?? unitT;
   const nUsing = part ? setup.components.filter((c) => c.part === part.id).length : 0;
 
-  const add = async (files: File[]) => {
-    if (!files.length) return;
-    const r = await attachFilesTo(update, defaultT, files);
-    setMsg(r.message);
-  };
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault(); e.stopPropagation(); setOver(false);
-    void add(Array.from(e.dataTransfer.files));
+  const add = (files: File[]) => dropFiles({ setup, update, instId: inst.id, files, pdfTo: defaultT, touchstoneTo: unitT });
+
+  /** Read values from an attached PDF (review dialog; nothing changes until confirmed there). */
+  const readValues = async (a: Attachment, from: AttachTarget) => {
+    const bytes = isStored(a) ? await fetchStored(a.file) : pdfBytes(setup.files[a.file]);
+    if (!bytes) { setMsg(`Cannot read ${a.name}: file not found (${a.file}).`); return; }
+    setMsg(undefined);
+    openPdfFill({ instId: inst.id, files: [{ name: a.name, bytes }], attachedTo: from });
   };
 
   /** Move: store a copy in the other owner's folder, then switch the entry (the old file stays; delete by hand). */
@@ -138,6 +100,8 @@ export function AttachmentList({ setup, inst, update }: { setup: Setup; inst: In
         <span className="asize">{formatBytes(a.bytes)}</span>
         <button onClick={() => void openPdf(setup, a, false)} disabled={missing} title="Open in a new tab">Open</button>
         <button onClick={() => void openPdf(setup, a, true)} disabled={missing} title="Download">↓</button>
+        {PDF_TEXT_AVAILABLE && <button onClick={() => void readValues(a, from)} disabled={missing}
+          title="Read the serial number, model and parameter values from this PDF's text; you review and tick each one before anything changes">Read values…</button>}
         {from.kind === 'unit' && partT && (
           <button onClick={() => void move(from, partT, a)} disabled={missing} title="Move to the catalogue part (shared by every element of this part)">→ part</button>
         )}
@@ -163,12 +127,11 @@ export function AttachmentList({ setup, inst, update }: { setup: Setup; inst: In
         {part && <div className="small muted">This unit</div>}
         <ul className="attlist">{onUnit.map((a) => row(a, unitT))}</ul>
       </>}
-      <div className={`attdrop${over ? ' over' : ''}`}
-        onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setOver(true); }}
-        onDragLeave={() => setOver(false)} onDrop={onDrop}>
-        <button onClick={async () => add(await pickFiles('application/pdf,.pdf'))} disabled={server === false}>Attach PDF…</button>{' '}
+      <DropZone className="attdrop" onFiles={add}>{(run) => <>
+        <button onClick={async () => run(await pickFiles('application/pdf,.pdf'))} disabled={server === false}>Attach PDF…</button>{' '}
         or drop a PDF here or on the element. Goes to {partT ? 'the part (datasheets describe the model)' : 'this unit'}; stored in the datasheets folder (toolbar: Datasheets…), the setup keeps the relative path.
-      </div>
+        {PDF_TEXT_AVAILABLE && ' After attaching, values read from the PDF are offered for review.'} A Touchstone file (.s2p …) dropped here or on the element becomes this unit's measured S-parameters.
+      </>}</DropZone>
       {server === false && <div className="error small">{NEEDS_SERVER}</div>}
       {msg && <div className="error small">{msg}</div>}
     </div>

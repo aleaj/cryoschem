@@ -6,8 +6,10 @@ import { portsOf } from '../model/resolve';
 import { serializeSetup } from '../model/serialize';
 import { SETUP_SCHEMA, type Instance, type Setup } from '../model/types';
 import { nodeBox, portPosition, routeHitsBox, wiresThroughNodes, type Pt } from './geometry';
-import { collinearOverlaps, longestSegmentMid, roundedPath, routeWires, routeWiresReport } from './route';
+import { wireOverlap } from './layoutMetrics';
+import { collinearOverlaps, longestSegmentMid, ROUTE_DEFAULTS, roundedPath, routeWires, routeWiresReport } from './route';
 import { tidySetup } from './tidy';
+import { dcLoomFixture, rtEquipmentFixture, sidePortFixture, twelvePortFixture } from './tidyFixtures';
 
 /**
  * The user's case: the example setup plus a 12-port device below SW1 / SW2, wired from every free bottom port of both
@@ -41,7 +43,48 @@ const FIXTURES: [string, () => Setup][] = [
   ['12-port device after tidy', () => tidySetup(twelvePort())],
   ['the example setup + 2 DC looms', () => looms(exampleSetup)],
   ['the example setup after tidy + 2 DC looms', () => looms(tidySetup(exampleSetup))],
+  // tidyFixtures: new elements dropped at arbitrary positions, as after a drag from the palette
+  ['12-port device dropped beside the switches', twelvePortFixture],
+  ['12-port device dropped beside the switches, after tidy', () => tidySetup(twelvePortFixture())],
+  ['room-temperature equipment after tidy', () => tidySetup(rtEquipmentFixture())],
+  ['DC loom with a flux coil', dcLoomFixture],
+  ['device with side ports', sidePortFixture],
 ];
+
+/** Parallel tracks of different wires closer than this count as drawn on top of each other. */
+const TOO_CLOSE = ROUTE_DEFAULTS.minTrackSpacing - 0.05;
+
+/** Seeded PRNG (mulberry32): the same layouts on every run. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Moves as a user would by hand: some elements nudged by up to ±dx / ±dy (5 px grid), or one dragged far. */
+function jitter(s: Setup, seed: number, dx: number, dy: number, share: number): Setup {
+  const r = rng(seed);
+  return {
+    ...s,
+    components: s.components.map((c) => (r() < share
+      ? { ...c, position: { x: Math.round((c.position.x + (r() - 0.5) * 2 * dx) / 5) * 5, y: Math.round((c.position.y + (r() - 0.5) * 2 * dy) / 5) * 5 } }
+      : c)),
+  };
+}
+function drag(s: Setup, seed: number): Setup {
+  const r = rng(seed), k = Math.floor(r() * s.components.length);
+  const dx = Math.round((r() - 0.5) * 400), dy = Math.round((r() - 0.5) * 300);
+  return { ...s, components: s.components.map((c, i) => (i === k ? { ...c, position: { x: c.position.x + dx, y: c.position.y + dy } } : c)) };
+}
+/** Two element boxes on top of each other (their ports may coincide: not a layout the router has to untangle). */
+function boxesOverlap(s: Setup): boolean {
+  const b = s.components.map((c) => nodeBox(c, s));
+  return b.some((p, i) => b.some((q, j) => j > i && p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height));
+}
 
 /** Proper crossings (interior points of both segments) between different wires. */
 function crossings(routes: Map<string, Pt[]>): string[] {
@@ -105,6 +148,44 @@ describe('routeWires', () => {
     expect(crossings(rep.routes)).toEqual([]);
   });
 
+  it('separates the wires of the room-temperature equipment as dropped (elements close to / over each other)', () => {
+    const rep = routeWiresReport(rtEquipmentFixture());
+    expect(rep.overlaps).toEqual([]);
+    expect(wireOverlap(rep.routes, TOO_CLOSE).pairs).toEqual([]);
+  });
+
+  it('separates the end segments of two ports that happen to lie on one line', () => {
+    // a.2 (bottom) and b.1 (top) on x = 22, not wired to each other; both wires turn off towards the right, so
+    // before the fix both end segments ran along x = 22 and overlapped. Only the stubs may stay on the port line.
+    for (const gap of [150, 60]) { // 60: the ports face each other 16 apart, closer than two stubs
+      const s = mini([P('a', 0, 0), P('b', 0, gap), P('x', 200, 300), P('y', 200, -300)], [
+        { id: 'w1', from: { component: 'a', port: '2' }, to: { component: 'x', port: '1' } },
+        { id: 'w2', from: { component: 'y', port: '2' }, to: { component: 'b', port: '1' } },
+      ]);
+      const rep = routeWiresReport(s);
+      expect(wireOverlap(rep.routes).pairs, `gap ${gap}`).toEqual([]);
+      expect(wireOverlap(rep.routes, TOO_CLOSE).pairs, `gap ${gap}`).toEqual([]);
+      const w1 = rep.routes.get('w1')!, w2 = rep.routes.get('w2')!;
+      // each wire still leaves / enters its port straight
+      expect(w1[1].x).toBe(22); expect(w1[1].y).toBeGreaterThan(44 + 2);
+      expect(w2[w2.length - 2].x).toBe(22); expect(w2[w2.length - 2].y).toBeLessThan(gap - 2);
+    }
+  });
+
+  it('lets two wires on one port share only the stub', () => {
+    // Several wires on one port (the validator warns about it): they meet at the port, then part.
+    const s = mini([P('a', 0, 0), P('x', 200, 300), P('y', -200, 300)], [
+      { id: 'w1', from: { component: 'a', port: '2' }, to: { component: 'x', port: '1' } },
+      { id: 'w2', from: { component: 'a', port: '2' }, to: { component: 'y', port: '1' } },
+    ]);
+    const routes = routeWires(s);
+    const o = wireOverlap(routes);
+    expect(o.length).toBeLessThanOrEqual(ROUTE_DEFAULTS.stub);
+    // the one going left stays left
+    expect(routes.get('w2')![2].x).toBeLessThan(routes.get('w1')![2].x);
+    expect(crossings(routes)).toEqual([]);
+  });
+
   for (const [name, make] of FIXTURES) {
     describe(name, () => {
       const s = make();
@@ -132,6 +213,10 @@ describe('routeWires', () => {
       it('leaves no collinear overlap between different wires', () => {
         expect(rep.overlaps).toEqual([]);
         expect(collinearOverlaps(rep.routes)).toEqual([]);
+        expect(wireOverlap(rep.routes).pairs).toEqual([]);
+      });
+      it('keeps parallel tracks of different wires at least minTrackSpacing apart', () => {
+        expect(wireOverlap(rep.routes, TOO_CLOSE).pairs).toEqual([]);
       });
     });
   }
@@ -171,6 +256,44 @@ describe('routeWires', () => {
       expect(r.length, w.id).toBe(2);
       expect(r[0].x, w.id).toBe(r[1].x);
     }
+  });
+
+  describe('on layouts moved by hand (seeded): no wire drawn on top of another', () => {
+    const bases: [string, () => Setup][] = [
+      ['the example setup', () => exampleSetup],
+      ['the example setup after tidy', () => tidySetup(exampleSetup)],
+      ['12-port device', twelvePortFixture],
+      ['room-temperature equipment after tidy', () => tidySetup(rtEquipmentFixture())],
+      ['DC loom with a flux coil after tidy', () => tidySetup(dcLoomFixture())],
+    ];
+    const layouts = (s: Setup) => Array.from({ length: 6 }, (_, k) => [
+      jitter(s, k, 60, 40, 0.4), jitter(s, 100 + k, 20, 15, 0.8), drag(s, 200 + k),
+    ]).flat().filter((t) => !boxesOverlap(t));
+    for (const [name, make] of bases) {
+      it(name, () => {
+        const all = layouts(make());
+        expect(all.length).toBeGreaterThan(10);
+        for (const [k, s] of all.entries()) {
+          const routes = routeWires(s);
+          expect(wireOverlap(routes).pairs, `layout ${k}`).toEqual([]);
+          // Where a channel is too narrow for minTrackSpacing the tracks are squeezed, but never closer than 1.
+          expect(wireOverlap(routes, 1).pairs, `layout ${k}`).toEqual([]);
+        }
+      }, 30_000);
+    }
+    it('with the export track spacing', () => {
+      for (const s of layouts(twelvePortFixture()).slice(0, 6)) {
+        const routes = routeWires(s, { trackSpacing: 8, minTrackSpacing: 4 });
+        expect(wireOverlap(routes).pairs).toEqual([]);
+        expect(wireOverlap(routes, 1).pairs).toEqual([]);
+      }
+    }, 30_000);
+    it('is deterministic', () => {
+      const s = drag(twelvePortFixture(), 3);
+      const shuffled = { ...s, components: [...s.components].reverse(), connections: [...s.connections].reverse() };
+      const sorted = (m: Map<string, Pt[]>) => JSON.stringify([...m].sort((p, q) => (p[0] < q[0] ? -1 : 1)));
+      expect(sorted(routeWires(shuffled))).toBe(sorted(routeWires(s)));
+    });
   });
 
   it('is fast: the example setup + two 12-pair looms well under 50 ms', () => {
@@ -213,5 +336,24 @@ describe('roundedPath', () => {
 describe('longestSegmentMid', () => {
   it('is the midpoint of the longest segment', () => {
     expect(longestSegmentMid([{ x: 0, y: 0 }, { x: 0, y: 10 }, { x: 100, y: 10 }, { x: 100, y: 30 }])).toEqual({ x: 50, y: 10 });
+  });
+});
+
+describe('wireOverlap (layoutMetrics)', () => {
+  const m = (...ws: [string, [number, number][]][]) => new Map(ws.map(([id, pts]) => [id, pts.map(([x, y]) => ({ x, y }))]));
+  it('sums the length along which different wires share a line', () => {
+    const r = wireOverlap(m(['a', [[0, 0], [100, 0], [100, 50]]], ['b', [[40, 0], [200, 0]]], ['c', [[100, 20], [100, 80]]]));
+    // a/b share y = 0 from 40 to 100; a/c share x = 100 from 20 to 50
+    expect(r.pairs).toEqual([['a', 'b', 60], ['a', 'c', 30]]);
+    expect(r.length).toBe(90);
+  });
+  it('counts nothing for crossings, end-to-end touching, or parallel tracks further apart than sep', () => {
+    const routes = m(['a', [[0, 0], [100, 0]]], ['b', [[50, -50], [50, 50]]], ['c', [[100, 0], [200, 0]]], ['d', [[0, 3], [100, 3]]]);
+    expect(wireOverlap(routes).length).toBe(0);
+    expect(wireOverlap(routes, 2.45).length).toBe(0);
+    expect(wireOverlap(routes, 3.5).pairs).toEqual([['a', 'd', 100]]);
+  });
+  it('ignores a wire running over itself', () => {
+    expect(wireOverlap(m(['a', [[0, 0], [100, 0], [100, 10], [0, 10], [0, 0], [50, 0]]])).length).toBe(0);
   });
 });

@@ -15,7 +15,7 @@ import { EditContext, nodeTypes, type ComponentNodeData } from './editor/nodes';
 import { StageBands } from './editor/StageBands';
 import { DND_MIME, Palette } from './editor/Palette';
 import { edgeTypes, WireActions, type WireEdgeData } from './editor/WireEdge';
-import { baseSize, nodeHeight, nodeWidth, placedPorts, portLabelLayout, rotationOf, scaleOf, transformComponents } from './layout/geometry';
+import { baseSize, nodeHeight, nodeWidth, placedPorts, portLabelLayout, rotationOf, scaleOf, terminationGlyphs, transformComponents } from './layout/geometry';
 import { routeWires } from './layout/route';
 import { tidySetup } from './layout/tidy';
 import { defaultParams, typeOf } from './library/registry';
@@ -25,9 +25,11 @@ import { TagSubmenu } from './editor/Tags';
 import { diffSetups } from './model/diff';
 import { newId, orphanedConnections, partName, portsOf, stageAt, summary, wireStyle } from './model/resolve';
 import { parseSetup, serializeSetup } from './model/serialize';
+import { acceptsWire, isTerminated, setPortTerminated, terminationBlocker } from './model/terminations';
 import { SETUP_SCHEMA, type Connection, type Instance, type PortRef, type Setup } from './model/types';
 import { applyMigration, elementAttachments, embeddedAttachments, formatBytes } from './model/attachments';
-import { attachFilesTo } from './editor/Attachments';
+import { dropFiles } from './editor/fileDrop';
+import { onPdfFill, PDF_TEXT_AVAILABLE, type PdfFillRequest } from './editor/pdfFillStore';
 import { datasheetServer, storeEmbedded } from './editor/datasheetApi';
 import { DatasheetsFolderDialog } from './editor/DatasheetsFolder';
 /** Highlight the picked simulation ports (green = start, red = end). Ids come from the setup; quoted for CSS. */
@@ -44,6 +46,8 @@ import { canSaveToFile, downloadText, openJsonFile, saveAs as saveFileAs, writeT
 
 // Loaded on first use: it pulls in react-dom/server and the exporter.
 const ExportDialog = lazy(() => import('./editor/ExportDialog').then((m) => ({ default: m.ExportDialog })));
+// The review dialog and pdf.js load on demand (pdf.js only when a PDF is read); neither is in the single-file build.
+const PdfFillDialog = PDF_TEXT_AVAILABLE ? lazy(() => import('./editor/PdfFillDialog').then((m) => ({ default: m.PdfFillDialog }))) : undefined;
 
 /** Fit the elements (not the bands); room on the left for the sticky stage labels, on the right for element text. */
 const FIT = { padding: { top: '36px', bottom: '48px', left: '150px', right: '140px' } } as const;
@@ -104,6 +108,8 @@ function rewire(s: Setup, id: string, c: RFConnection): Setup {
   const eq = (a: Connection['from'], b: Connection['from']) => a.component === b.component && a.port === b.port;
   if (eq(from, to)) return s;
   if (eq(from, w.from) && eq(to, w.to)) return s;
+  // A port with a 50 Ω termination takes no wire.
+  if (!acceptsWire(s, from.component, from.port) || !acceptsWire(s, to.component, to.port)) return s;
   const dup = s.connections.some((x) => x.id !== id && ((eq(x.from, from) && eq(x.to, to)) || (eq(x.from, to) && eq(x.to, from))));
   if (dup) return s;
   return { ...s, connections: s.connections.map((x) => (x.id === id ? { ...x, from, to } : x)) };
@@ -187,6 +193,10 @@ function Editor({ initial }: { initial: Setup }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [folderOpen, setFolderOpen] = useState(false);
   const closeExport = useCallback(() => setExportOpen(false), []);
+  /** "Fill from PDF" review dialog (opened via editor/pdfFillStore.ts after a PDF is attached, or from the inspector). */
+  const [fillReq, setFillReq] = useState<PdfFillRequest | null>(null);
+  useEffect(() => onPdfFill(setFillReq), []);
+  const closeFill = useCallback(() => setFillReq(null), []);
   const [baseline, setBaseline] = useState<{ name: string; setup: Setup } | null>(null);
   const diff = useMemo(() => (baseline ? diffSetups(baseline.setup, setup) : undefined), [baseline, setup]);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -230,6 +240,7 @@ function Editor({ initial }: { initial: Setup }) {
       data: {
         symbol: typeOf(inst.type, s)?.symbol ?? '', svg: typeOf(inst.type, s)?.svg, flip: !!inst.flip, flipH: !!inst.flipH,
         width: nodeWidth(inst, s), height: nodeHeight(inst, s), ports: portsOf(inst, s), portLabels: portLabelLayout(inst, s),
+        terminations: terminationGlyphs(inst, s),
         ...transformData(inst, s),
         title: inst.label, summary: summary(inst, s), partName: partName(inst, s), serial: inst.serial,
         hasData: !!inst.measured?.file || !!s.parts.find((p) => p.id === inst.part)?.touchstone,
@@ -386,10 +397,16 @@ function Editor({ initial }: { initial: Setup }) {
         (w.from.component === c.source && w.from.port === c.sourceHandle && w.to.component === c.target && w.to.port === c.targetHandle) ||
         (w.to.component === c.source && w.to.port === c.sourceHandle && w.from.component === c.target && w.from.port === c.targetHandle));
       if (dup) return s;
+      // A port with a 50 Ω termination takes no wire (the handle is not connectable; this also covers stale state).
+      if (!acceptsWire(s, c.source!, c.sourceHandle!) || !acceptsWire(s, c.target!, c.targetHandle!)) return s;
       const id = newId('w', s.connections.map((w) => w.id));
       return { ...s, connections: [...s.connections, { id, from: { component: c.source!, port: c.sourceHandle! }, to: { component: c.target!, port: c.targetHandle! } }] };
     });
   }, [update, simOn]);
+  /** Wiring feedback while dragging: no wire to a port with a 50 Ω termination (simulation picks are allowed). */
+  const isValidConnection = useCallback((c: Edge | RFConnection) =>
+    simOn || !c.sourceHandle || !c.targetHandle
+    || (acceptsWire(setup, c.source, c.sourceHandle) && acceptsWire(setup, c.target, c.targetHandle)), [setup, simOn]);
 
   // Reconnect: drop an end on a port → re-wire (same id and cable); drop on empty canvas → delete. One undo step.
   const reconnected = useRef(false);
@@ -414,20 +431,19 @@ function Editor({ initial }: { initial: Setup }) {
   }, [update]);
 
   /**
-   * Files dropped on an element: PDFs are attached (to its part if it has one, else to the unit; see
-   * model/attachments.ts). One undo step per drop. Anything that is not a PDF is rejected with a message.
+   * Files dropped on an element (editor/fileDrop.ts): PDFs are attached (to its part if it has one, else to the unit;
+   * see model/attachments.ts) and offered for "Fill from PDF"; a Touchstone file (.sNp) becomes the unit's measured
+   * S-parameters (vendor data are dropped on the Part section of the inspector). One undo step per drop. Anything
+   * else is rejected with a message.
    */
   const attachFiles = useCallback(async (files: File[], target: string) => {
     const inst = setup.components.find((c) => c.id === target);
     if (!inst) return;
-    const where = inst.part && setup.parts.some((p) => p.id === inst.part) ? { kind: 'part' as const, id: inst.part } : { kind: 'unit' as const, id: inst.id };
-    const r = await attachFilesTo(update, where, files);
-    if (r.attached.length) setSelection({ kind: 'component', id: inst.id });
-    const who = inst.label ?? inst.id;
-    const parts: string[] = [];
-    if (r.attached.length) parts.push(`Attached ${r.attached.join(', ')} to ${where.kind === 'part' ? `the part of ${who}` : who} (datasheets folder).`);
-    if (r.message) parts.push(r.message);
-    setDropMsg({ ok: r.ok, text: parts.join(' ') });
+    const unit = { kind: 'unit' as const, id: inst.id };
+    const where = inst.part && setup.parts.some((p) => p.id === inst.part) ? { kind: 'part' as const, id: inst.part } : unit;
+    const r = await dropFiles({ setup, update, instId: inst.id, files, pdfTo: where, touchstoneTo: unit });
+    if (r.changed) setSelection({ kind: 'component', id: inst.id });
+    if (r.text) setDropMsg({ ok: r.ok, text: r.text });
   }, [setup, update]);
 
   /** Element (not ghost) under a drag event, from the DOM (works for rotated / scaled nodes too). */
@@ -453,7 +469,7 @@ function Editor({ initial }: { initial: Setup }) {
     if (hasFiles(e) && e.dataTransfer.files.length) {
       setDropTarget(null);
       const id = nodeUnder(e);
-      if (!id) { setDropMsg({ ok: false, text: 'Drop a PDF onto an element to attach it.' }); return; }
+      if (!id) { setDropMsg({ ok: false, text: 'Drop a PDF or a Touchstone file (.s2p …) onto an element to attach it.' }); return; }
       void attachFiles(Array.from(e.dataTransfer.files), id);
       return;
     }
@@ -584,9 +600,19 @@ function Editor({ initial }: { initial: Setup }) {
     const ids = sel.has(inst.id) ? sel : new Set([inst.id]);
     const many = ids.size > 1 ? ` (${ids.size} elements)` : '';
     const transformed = setup.components.some((c) => ids.has(c.id) && scaleOf(c) !== 1);
+    // Right-click on a port (its handle): put a 50 Ω termination on it, or take it off.
+    const portId = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('.react-flow__handle')?.dataset.handleid;
+    const port = portId ? portsOf(inst, setup).find((p) => p.id === portId) : undefined;
+    const portName = port ? (port.label && port.label !== port.id ? `${port.label} (${port.id})` : port.id) : '';
+    const portItems = !port ? [] : isTerminated(inst, port.id, setup)
+      ? [{ label: `Remove 50 Ω termination from port ${portName}`, action: () => update((s) => setPortTerminated(s, inst.id, port.id, false)) }]
+      : !terminationBlocker(inst, port.id, setup)
+        ? [{ label: `Terminate port ${portName} with 50 Ω`, action: () => update((s) => setPortTerminated(s, inst.id, port.id, true)) }]
+        : [];
     setMenu({
       x: e.clientX, y: e.clientY, title: inst.label ? `${inst.label} (${inst.id})` : `${type?.name ?? inst.type} (${inst.id})`,
       items: [
+        ...portItems,
         { label: 'Inspect', action: () => setSelection({ kind: 'component', id: inst.id }) },
         {
           label: type?.flow ? (inst.flip ? `Unflip (signal flows downward)${many}` : `Flip (signal flows upward)${many}`) : `Flip vertically${many}`,
@@ -823,7 +849,7 @@ function Editor({ initial }: { initial: Setup }) {
             <ReactFlow
               nodes={rfNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
               onNodesChange={onNodesChange} onNodeDragStop={onNodeDragStop}
-              onConnect={onConnect} onDelete={onDelete}
+              onConnect={onConnect} onDelete={onDelete} isValidConnection={isValidConnection}
               edgesReconnectable={!simOn} reconnectRadius={reconnectRadius}
               onReconnectStart={onReconnectStart} onReconnect={onReconnect} onReconnectEnd={onReconnectEnd}
               onNodeClick={(_, n) => n.type === 'component' && !n.id.startsWith('ghost:') && setSelection({ kind: 'component', id: n.id })}
@@ -909,6 +935,7 @@ function Editor({ initial }: { initial: Setup }) {
       </footer>
       {folderOpen && <DatasheetsFolderDialog onClose={() => setFolderOpen(false)} />}
       {exportOpen && <Suspense fallback={null}><ExportDialog setup={setup} onClose={closeExport} /></Suspense>}
+      {fillReq && PdfFillDialog && <Suspense fallback={null}><PdfFillDialog key={fillReq.seq} setup={setup} update={update} req={fillReq} onClose={closeFill} /></Suspense>}
     </div>
   );
 }

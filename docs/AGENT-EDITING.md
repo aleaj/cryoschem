@@ -54,9 +54,17 @@ Live reload needs the File System Access API (Edge, Chrome). In Firefox/Safari, 
 - **Element** (`components[]`): `id` unique; `type` a component type id; `stage` a stage id; `position` = top-left corner
   of the element's box in canvas px. Optional: `label`, `part` (a `parts[].id` of the same type), `line`, `params`
   (override the type's defaults), `serial`, `notes`, `tags`, `flip` (two-ports: mounted upside-down, signal flows up),
-  `flipH`, `rotation` (90/180/270), `scale`, `portLabels`, `hiddenPorts`.
+  `flipH`, `rotation` (90/180/270), `scale`, `portLabels`, `hiddenPorts`, `terminatedPorts`.
+- **50 Ω termination on a port**: `"terminatedPorts": ["iso"]` on the element (RF port ids, sorted) puts a 50 Ω
+  termination directly on the port; it is drawn as a small load at the port. Use it instead of a separate `termination`
+  element plus wire when the load is screwed onto the port (e.g. a coupler's isolated port). A terminated port takes
+  **no wire**: `npm run check` reports an error if a port is both terminated and wired, or if the port is not an RF port.
+  It is a hardware change in the version compare; the simulation loads the port like a `termination` element. The
+  standalone `termination` type is still there (e.g. a load at the end of a cable, or on a switch throw).
 - **Wire** (`connections[]`): ends are `{component, port}` with a port id of that element's type. Two-ports have
-  ports `1` (top) and `2` (bottom) and flow 1 → 2. One wire per port.
+  ports `1` (top) and `2` (bottom) and flow 1 → 2. One wire per port, none on a port listed in `terminatedPorts`.
+  Directional coupler (`coupler`): main line `in` (bottom) → `out` (top); coupled line `iso` (left, upper, next to `out`) and
+  `cpl` (left, lower, next to `in`).
 - **Ids**: keep existing ids. New element ids: short and readable, e.g. `<line>-<what><stage>` (`in2-a4k`); new wire
   ids: `w-<from>.<port>-<to>.<port>`.
 - **Stages and positions**: stage bands are stacked from y = 0 in the order of `stages`, each `height` px tall. An
@@ -64,7 +72,34 @@ Live reload needs the File System Access API (Edge, Chrome). In Firefox/Safari, 
   same `x`; to insert an element into a line, give it the line's `x` and a `y` inside the right stage band, clear of
   the other elements, and rewire: replace the wire A→B by A→new (port 1) and new (port 2)→B.
 - Layout fields (`position`, `rotation`, `scale`, `flipH`, stage heights, tags) are not hardware changes in the
-  app's version compare; types, parts, params, serials and wires are.
+  app's version compare; types, parts, params, serials, terminated ports and wires are.
+- Thermometers: `rfthermometer` is a heated 50 Ω load with a thermometer for noise-temperature calibration (one RF
+  port `p`, top); `thermometer` is the resistance thermometer read out over DC wiring (pins `a`, `b` to breakout pins).
+
+## Filling a unit or part from its attached PDF
+
+When asked to fill in an element from its test report or datasheet (the app's **Read values…** does a simpler version
+of this, from labelled text only):
+
+1. Find the PDF: the element's `attachments[].file` (unit) or its part's `parts[].attachments[].file`. The path is relative
+   to the datasheets folder (default `datasheets/`; the app's **Datasheets…** dialog, `CRYOSCHEM_DATASHEETS` or
+   `cryoschem.config.json` may point elsewhere), e.g. `units/<unit-id>/report.pdf` or `parts/<part-id>/datasheet.pdf`.
+   Read only the PDF you were pointed to.
+2. Decide where each value belongs: a **test report of one unit** → that element (`serial`, `params`, `notes`); a
+   **datasheet of the model** → the part (`manufacturer`, `model`, nominal `params`, `notes`). Never put a unit's serial
+   number on a part.
+3. **Serial number** (`serial`): only as printed next to a label such as "S/N", "Serial No.". **Model / manufacturer**:
+   only when clearly labelled; if the element has no part, create one (`parts[]`, new id, same `type`) and set the
+   element's `part`.
+4. **Parameters**: only keys the type defines (`npm run check -- --types <type>` lists them with units). Convert units to
+   the parameter's unit (e.g. MHz → GHz, mK → K); attenuation and coupling are positive numbers. Copy table values as
+   printed. If the PDF gives a range, a minimum or a typical value, say which in `notes` (e.g. "gainDb: typ. value,
+   p. 2"). A value **read off a plot** is approximate: put it in, and say so in `notes` with the page and figure, e.g.
+   `noiseK ≈ 2 K [read from plot] (report.pdf p. 3, Fig. 2)`. A value the PDF does not give stays unset: never guess,
+   never fill from "typical" values of similar devices.
+5. Record the source in `notes`: file name and page for every value you set. Mark anything uncertain `[unverified]`.
+6. S-parameters: see the next section (a Touchstone file, not `params`).
+7. Run `npm run check -- <file>` and fix every error.
 
 ## S-parameters from datasheet PDFs
 

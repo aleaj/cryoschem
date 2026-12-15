@@ -74,6 +74,11 @@ Wants precise, sourced statements; say "not sure" rather than guess. Researcher 
 - `datasheets/` (default PDF folder, not in the setup): `parts/<part-id>/*.pdf`, `units/<unit-id>/*.pdf`. `Attachment.file` is the path
   relative to the configured folder (`model/datasheetPath.ts` sanitising/validation shared by editor and server;
   `model/attachments.ts`, `editor/Attachments.tsx`, `editor/datasheetApi.ts`, `editor/DatasheetsFolder.tsx`). Never store PDF bytes in the setup
+- Dropped files: `editor/fileDrop.ts` (PDFs + Touchstone in one drop, used by the canvas and the inspector's `DropZone`s);
+  `model/touchstoneAttach.ts` (classify, validate incl. port count via `resolve.ts dataPortOrder`, store in `Setup.files`).
+  Fill from PDF: `model/pdfFill.ts` (pure: text lines → proposals with snippet/page, apply), `editor/pdfText.ts` (pdf.js +
+  worker via `?url`, loaded on demand; left out of the single-file build via `PDF_TEXT_AVAILABLE` in `editor/pdfFillStore.ts`),
+  `editor/PdfFillDialog.tsx` (lazy review dialog). Never auto-apply proposals; S-parameters only from Touchstone files
 - `src/examples/example.ts` example setup; `src/examples/example.json` = serialised form (`npm run example`)
 - `docs/ROADMAP.md` planned work and design notes
 

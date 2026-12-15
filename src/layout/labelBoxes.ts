@@ -8,7 +8,7 @@
 import { partName, summary } from '../model/resolve';
 import type { Instance, Setup } from '../model/types';
 import { textWidth } from '../render/text';
-import { estLabelWidth, nodeBox, PORT_LABEL_FONT, portLabelLayout } from './geometry';
+import { estLabelWidth, nodeBox, PORT_LABEL_FONT, portLabelLayout, terminationGlyphs, terminationReach } from './geometry';
 
 /** Editor label: `.clabel` (left: box right + 6 px, max-width 112 px, line-height 1.25). */
 const EDITOR_GAP = 6;
@@ -50,10 +50,16 @@ export function editorLabelHeight(inst: Instance, setup: Setup): number {
   return editorLabelSize(inst, setup).height;
 }
 
-/** Width of the port names written outside on the right side; the editor moves the element label right by this. */
+/**
+ * Width of the port names written outside on the right side, or of the 50 Ω termination glyphs there if wider; the
+ * editor moves the element label right by this.
+ */
 export function rightPortTextWidth(inst: Instance, setup: Setup): number {
-  return Math.max(0, ...portLabelLayout(inst, setup)
-    .filter((l) => !l.inside && l.side === 'right' && !l.rotate).map((l) => estLabelWidth(l.text) + 3));
+  const term = terminationReach(terminationGlyphs(inst, setup), 'right');
+  const W = nodeBox(inst, setup).width;
+  // A name starts 2.5 right of the box, or past a termination glyph (geometry.portLabelLayout).
+  return Math.max(term ? term + 2 : 0, ...portLabelLayout(inst, setup)
+    .filter((l) => !l.inside && l.side === 'right' && !l.rotate).map((l) => l.x - W + estLabelWidth(l.text) + 0.5));
 }
 
 /** Rectangles of the port names written outside the box, absolute canvas coordinates. */

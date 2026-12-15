@@ -3,9 +3,12 @@
  * Connection.from port to the Connection.to port. Derived from the Setup on demand, never stored in it.
  *
  * Approach (after libavoid: Wybrow, Marriott & Stuckey, "Orthogonal connector routing", Graph Drawing 2009):
- *   1. Obstacles = node boxes (geometry.ts nodeBox) grown by `clearance`. Element text labels (right of each
+ *   1. Obstacles = node boxes (geometry.ts nodeBox) grown by `clearance`, and 50 Ω termination glyphs on ports
+ *      (geometry.ts terminationRects) grown by `minClearance` only, so that the stubs of neighbouring ports stay
+ *      free. Element text labels (right of each
  *      symbol, labelBoxes.ts editorLabelRect) are soft obstacles: running through one costs extra.
- *   2. Every wire leaves its port straight out along the port's side for `stub` before it may turn.
+ *   2. Every wire leaves its port straight out along the port's side for `stub` before it may turn (further when
+ *      the port's name is written beside the lead on a top/bottom side, so the wire turns past the name).
  *   3. A wire between two facing ports on the same x (or y) with no box in between is one straight segment,
  *      fixed before anything else is routed.
  *   4. Sparse orthogonal grid ("visibility graph"): x and y lines through obstacle edges, the midlines between
@@ -14,12 +17,18 @@
  *      along a grid edge already used by another wire + penalty inside obstacles (soft, very high) and labels.
  *   5. Nudging: collinear overlapping segments of different wires are spread into parallel tracks
  *      `trackSpacing` apart (shrinking towards `minTrackSpacing` where the channel is narrow), ordered by where
- *      the wires come from / go to so that the separation itself does not create crossings. Segments attached to
- *      a port stay on the port's line. Overlaps that cannot be separated are reported.
+ *      the wires come from / go to so that the separation itself does not create crossings. The track positions
+ *      of a channel are solved exactly for that order (separation constraints on a chain, each segment within its
+ *      room); a channel that does not fit is retried in the current order, then with relaxed clearances. Passes
+ *      alternate between horizontal and vertical segments until no two wires are closer than `minTrackSpacing`
+ *      (moving one direction lengthens segments of the other). Segments attached to a port stay on the port's
+ *      line; where two such segments still lie on one line, only the `stub` stays there and the rest moves off
+ *      with a jog. Overlaps that cannot be separated (e.g. ports of overlapping elements at the same point) are
+ *      reported.
  *   6. Polylines simplified (no zero-length segments, no collinear middle points) and rounded to 0.1.
  */
 import type { PortDef, Setup } from '../model/types';
-import { nodeBox, portPosition, type Pt } from './geometry';
+import { nodeBox, PORT_LABEL_FONT, portLabelLayout, portPosition, terminationRects, type Pt } from './geometry';
 import { editorLabelRect } from './labelBoxes';
 
 export interface RouteOptions {
@@ -83,7 +92,8 @@ const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const r1 = (v: number) => { const x = Math.round(v * 10) / 10; return Object.is(x, -0) ? 0 : x; };
 
 interface Rect { x0: number; y0: number; x1: number; y1: number }
-interface End { p: Pt; s: Pt; dir: number }
+/** A wire end: port point, stub end (first possible bend), heading, stub length. */
+interface End { p: Pt; s: Pt; dir: number; len: number }
 interface Wire { id: string; a: End; b: End; ca: string; cb: string }
 
 /** Route every connection. Same input → same output, independent of the order of components / connections. */
@@ -100,20 +110,38 @@ export function routeWiresReport(setup: Setup, opts: Partial<RouteOptions> = {})
   o.clearance = Math.min(o.clearance, stub);
   const comps = [...setup.components].sort((a, b) => cmpStr(a.id, b.id));
   const byId = new Map(comps.map((c) => [c.id, c]));
-  const boxes = comps.map((c) => {
+  // Node boxes, and the 50 Ω termination glyphs on ports (part of their element; grown less, see above).
+  const boxes: { id: string; r: Rect; pad?: number }[] = comps.flatMap((c) => {
     const b = nodeBox(c, setup);
-    return { id: c.id, r: { x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height } };
+    return [
+      { id: c.id, r: { x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height } },
+      // (extended outward over the port name written past the glyph's tip: geometry.portLabelLayout)
+      ...terminationRects(c, setup, 2 + PORT_LABEL_FONT).map((r) => ({ id: c.id, r, pad: Math.min(o.minClearance, o.clearance) })),
+    ];
   });
+  // A top/bottom port with its name written beside the lead (e.g. switch port numbers): the stub runs past the
+  // name, so the wire turns beyond it instead of along the row of names (port name centre + one line, which also
+  // covers the larger names of the export, + gap).
+  const nameStub = new Map<string, number>();
+  for (const c of comps) {
+    const b = nodeBox(c, setup);
+    for (const l of portLabelLayout(c, setup)) {
+      if (l.inside || l.rotate || (l.side !== 'top' && l.side !== 'bottom')) continue;
+      const pp = portPosition(c, l.port, setup);
+      if (pp) nameStub.set(`${c.id}\0${l.port}`, Math.abs(b.y + l.y - pp.y) + 1.5 * PORT_LABEL_FONT + 4);
+    }
+  }
   const wires: Wire[] = [];
   for (const c of [...setup.connections].sort((a, b) => cmpStr(a.id, b.id))) {
     const A = byId.get(c.from.component), B = byId.get(c.to.component);
     const pa = A && portPosition(A, c.from.port, setup), pb = B && portPosition(B, c.to.port, setup);
     if (!pa || !pb) continue;
-    const end = (p: typeof pa): End => {
+    const end = (p: typeof pa, comp: string, port: string): End => {
       const dir = SIDE_DIR[p.side];
-      return { p: { x: p.x, y: p.y }, s: { x: p.x + DX[dir] * stub, y: p.y + DY[dir] * stub }, dir };
+      const len = Math.max(stub, nameStub.get(`${comp}\0${port}`) ?? 0);
+      return { p: { x: p.x, y: p.y }, s: { x: p.x + DX[dir] * len, y: p.y + DY[dir] * len }, dir, len };
     };
-    wires.push({ id: c.id, a: end(pa), b: end(pb), ca: c.from.component, cb: c.to.component });
+    wires.push({ id: c.id, a: end(pa, c.from.component, c.from.port), b: end(pb, c.to.component, c.to.port), ca: c.from.component, cb: c.to.component });
   }
 
   const routes = new Map<string, Pt[]>();
@@ -127,7 +155,7 @@ export function routeWiresReport(setup: Setup, opts: Partial<RouteOptions> = {})
   }
 
   if (pending.length) {
-    const grid = buildGrid(setup, comps, boxes.map((b) => b.r), wires, o);
+    const grid = buildGrid(setup, comps, boxes.map((b) => grow(b.r, b.pad ?? o.clearance)), wires, o);
     // Straight wires and every stub end count as used before anything is searched.
     for (const w of wires) {
       const r = routes.get(w.id);
@@ -147,9 +175,36 @@ export function routeWiresReport(setup: Setup, opts: Partial<RouteOptions> = {})
   // ── 5. nudging ─────────────────────────────────────────────────────
   const list = wires.filter((w) => routes.has(w.id)).map((w) => ({ id: w.id, pts: simplify(routes.get(w.id)!) }));
   const obst = boxes.map((b) => b.r);
-  for (let round = 0; round < 2; round++) {
-    nudge(list, true, obst, o);
-    nudge(list, false, obst, o);
+  // Moving vertical segments lengthens horizontal ones (and vice versa), which can make new overlaps: two rounds,
+  // then more passes until none remain (stopping after whichever direction leaves none).
+  const tooClose = o.minTrackSpacing - 0.05;
+  const rounds = () => {
+    for (let pass = 0; pass < 12; pass++) {
+      nudge(list, pass % 2 === 0, obst, o);
+      if (pass >= 3 && !overlapping(list, tooClose).size) break;
+    }
+  };
+  rounds();
+  // An end segment stays on its port's line as a whole, so two end segments on one line (ports of different
+  // elements aligned by chance) cannot be separated: keep only the stub on the port line, let the rest move.
+  const wireById = new Map(wires.map((w) => [w.id, w]));
+  const splitDone = new Set<string>(); // each end at most once
+  for (let pass = 0; pass < 2; pass++) {
+    const bad = overlapping(list, tooClose);
+    if (!bad.size) break;
+    let split = false;
+    list.forEach((w, wi) => {
+      const W = wireById.get(w.id)!;
+      for (const atStart of [false, true]) {
+        const key = `${w.id}\u0000${atStart ? 'a' : 'b'}`;
+        if (splitDone.has(key) || !bad.has(`${wi}:${atStart ? 0 : w.pts.length - 2}`)) continue;
+        if (!splitEnd(w.pts, atStart ? W.a : W.b, atStart)) continue;
+        splitDone.add(key);
+        split = true;
+      }
+    });
+    if (!split) break;
+    rounds();
   }
   for (const w of list) routes.set(w.id, simplify(w.pts.map((p) => ({ x: r1(p.x), y: r1(p.y) }))));
 
@@ -214,8 +269,8 @@ function lowerBound(xs: number[], v: number): number {
   return lo;
 }
 
-function buildGrid(setup: Setup, comps: Setup['components'], raw: Rect[], wires: Wire[], o: RouteOptions): Grid {
-  const obst = raw.map((r) => grow(r, o.clearance));
+/** `obst`: the obstacle rectangles, already grown by their clearance. */
+function buildGrid(setup: Setup, comps: Setup['components'], obst: Rect[], wires: Wire[], o: RouteOptions): Grid {
   const labels = !o.labels ? [] : o.labelRects ?? comps.map((c) => editorLabelRect(c, setup)).filter((r): r is Rect => !!r);
   const ex = uniqSorted(obst.flatMap((r) => [r.x0, r.x1]));
   const ey = uniqSorted(obst.flatMap((r) => [r.y0, r.y1]));
@@ -316,7 +371,7 @@ function buildGrid(setup: Setup, comps: Setup['components'], raw: Rect[], wires:
       heap.push(h(sN), s0);
       let best = Infinity, bestS = -1;
       while (heap.size) {
-        const [f, s] = heap.pop();
+        const f = heap.minKey, s = heap.pop();
         if (f >= best) break;
         if (closed[s] === run) continue;
         closed[s] = run;
@@ -363,36 +418,44 @@ function buildGrid(setup: Setup, comps: Setup['components'], raw: Rect[], wires:
   };
 }
 
-/** Binary min-heap of (key, value); ties broken by insertion order (deterministic). */
+/**
+ * Binary min-heap of (key, value); ties broken by insertion order, so (key, order) is a strict total order and the
+ * pop sequence is deterministic.
+ */
 class MinHeap {
   private k: number[] = []; private v: number[] = []; private q: number[] = []; private seq = 0;
   get size() { return this.k.length; }
+  /** Key of the smallest entry (heap not empty). */
+  get minKey() { return this.k[0]; }
   clear() { this.k.length = 0; this.v.length = 0; this.q.length = 0; this.seq = 0; }
-  private less(a: number, b: number) { return this.k[a] < this.k[b] || (this.k[a] === this.k[b] && this.q[a] < this.q[b]); }
-  private swap(a: number, b: number) {
-    const { k, v, q } = this;
-    [k[a], k[b]] = [k[b], k[a]]; [v[a], v[b]] = [v[b], v[a]]; [q[a], q[b]] = [q[b], q[a]];
-  }
   push(key: number, val: number) {
-    this.k.push(key); this.v.push(val); this.q.push(this.seq++);
-    let i = this.k.length - 1;
-    while (i > 0) { const p = (i - 1) >> 1; if (!this.less(i, p)) break; this.swap(i, p); i = p; }
-  }
-  pop(): [number, number] {
-    const top: [number, number] = [this.k[0], this.v[0]];
-    const last = this.k.length - 1;
-    this.swap(0, last);
-    this.k.pop(); this.v.pop(); this.q.pop();
-    let i = 0;
-    const n = this.k.length;
-    for (;;) {
-      const l = 2 * i + 1, r = l + 1;
-      let m = i;
-      if (l < n && this.less(l, m)) m = l;
-      if (r < n && this.less(r, m)) m = r;
-      if (m === i) break;
-      this.swap(i, m); i = m;
+    const { k, v, q } = this, sq = this.seq++;
+    let i = k.length;
+    k.push(key); v.push(val); q.push(sq);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (k[p] < key || (k[p] === key && q[p] < sq)) break;
+      k[i] = k[p]; v[i] = v[p]; q[i] = q[p]; i = p;
     }
+    k[i] = key; v[i] = val; q[i] = sq;
+  }
+  /** Remove the smallest entry and return its value (heap not empty). */
+  pop(): number {
+    const { k, v, q } = this;
+    const top = v[0];
+    const key = k.pop()!, val = v.pop()!, sq = q.pop()!;
+    const n = k.length;
+    if (!n) return top;
+    let i = 0;
+    for (;;) {
+      let m = 2 * i + 1;
+      if (m >= n) break;
+      const r = m + 1;
+      if (r < n && (k[r] < k[m] || (k[r] === k[m] && q[r] < q[m]))) m = r;
+      if (key < k[m] || (key === k[m] && sq < q[m])) break;
+      k[i] = k[m]; v[i] = v[m]; q[i] = q[m]; i = m;
+    }
+    k[i] = key; v[i] = val; q[i] = sq;
     return top;
   }
 }
@@ -418,18 +481,86 @@ export function simplify(pts: Pt[]): Pt[] {
 
 // ── nudging ───────────────────────────────────────────────────────────────
 
-interface Seg { w: number; i: number; c: number; lo: number; hi: number; fixed: boolean; room: [number, number] }
+/**
+ * Segments (`wireIndex:segmentIndex`) that lie on top of (or too close to) a segment of another wire: parallel,
+ * less than `sep` apart, spans overlapping by more than 0.05.
+ */
+function overlapping(list: Poly[], sep: number): Set<string> {
+  const segs: { k: string; w: number; h: boolean; c: number; lo: number; hi: number }[] = [];
+  list.forEach((w, wi) => {
+    for (let i = 0; i + 1 < w.pts.length; i++) {
+      const p = w.pts[i], q = w.pts[i + 1];
+      const h = Math.abs(p.y - q.y) < EPS, v = Math.abs(p.x - q.x) < EPS;
+      if (h === v) continue;
+      segs.push({ k: `${wi}:${i}`, w: wi, h, c: h ? p.y : p.x, lo: h ? Math.min(p.x, q.x) : Math.min(p.y, q.y), hi: h ? Math.max(p.x, q.x) : Math.max(p.y, q.y) });
+    }
+  });
+  segs.sort((s, t) => Number(s.h) - Number(t.h) || s.c - t.c);
+  const out = new Set<string>();
+  for (let a = 0; a < segs.length; a++) {
+    const s = segs[a];
+    for (let b = a + 1; b < segs.length && segs[b].h === s.h && segs[b].c - s.c < sep; b++) {
+      const t = segs[b];
+      if (t.w !== s.w && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > 0.05) { out.add(s.k); out.add(t.k); }
+    }
+  }
+  return out;
+}
 
-const OV = 0.05;
-const spansOverlap = (s: Seg, t: Seg) => Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > OV;
+/**
+ * Split an end segment (first when `atStart`, else last) at the stub end: the stub stays on the port's line,
+ * the rest becomes a movable segment joined to it by a (still zero-length) jog. A short end segment keeps half of
+ * itself as the stub (two ports facing each other closer than two stubs). False if the segment is too short.
+ */
+function splitEnd(pts: Pt[], e: End, atStart: boolean): boolean {
+  const n = pts.length;
+  const [port, next] = atStart ? [pts[0], pts[1]] : [pts[n - 1], pts[n - 2]];
+  const len = (next.x - port.x) * DX[e.dir] + (next.y - port.y) * DY[e.dir];
+  const off = Math.abs((next.x - port.x) * DY[e.dir]) + Math.abs((next.y - port.y) * DX[e.dir]);
+  const stub = Math.min(e.len, len / 2);
+  if (off > EPS || stub < 3) return false;
+  const s = { x: port.x + DX[e.dir] * stub, y: port.y + DY[e.dir] * stub };
+  pts.splice(atStart ? 1 : n - 1, 0, { ...s }, { ...s });
+  return true;
+}
+
+interface Seg { w: number; i: number; c: number; lo: number; hi: number; fixed: boolean; room: [number, number] }
+type Poly = { id: string; pts: Pt[] };
+
+/**
+ * Two parallel segments on (nearly) one line compete for it when their spans overlap or end less than `OV` apart:
+ * end to end on one line two wires would read as one (or as a junction).
+ */
+const OV = 1;
+/** Spans that overlap by no more than this only meet (at the 0.1 rounding resolution). */
+const OV_TOL = 0.05;
+const spansOverlap = (s: Seg, t: Seg) => Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > -OV;
+const segKey = (s: Seg) => `${s.w}:${s.i}`;
+const roomsMeet = (s: Seg, t: Seg) => s.room[0] <= t.room[1] + EPS && t.room[0] <= s.room[1] + EPS;
 
 /**
  * Channel nudging (horizontal segments when `horiz`, else vertical). Segments of different wires whose spans
  * overlap and whose free ranges (`room`) overlap compete for the same channel: they are ordered by where their
- * wires come from and go to (sideOrder) and spread `trackSpacing` apart, centred in the channel. Segments attached
- * to a port (first / last) stay on the port's line. Mutates the polylines in place.
+ * wires come from and go to (sideOrder) and spread `trackSpacing` apart (down to `minTrackSpacing`), centred in the
+ * channel. Segments attached to a port (first / last) stay on the port's line. A channel that is too narrow is
+ * tried again with the clearance to boxes and to the wire's own bends relaxed. Mutates the polylines in place.
  */
-function nudge(list: { id: string; pts: Pt[] }[], horiz: boolean, obst: Rect[], o: RouteOptions) {
+function nudge(list: Poly[], horiz: boolean, obst: Rect[], o: RouteOptions) {
+  const relaxed = new Set<string>();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const segs = channelSegs(list, horiz, obst, o, relaxed);
+    const failed: Seg[] = [];
+    for (const g of clusters(segs, o.minTrackSpacing)) {
+      if (g.length < 2 || g.every((s) => s.fixed)) continue;
+      if (attempt && !g.some((s) => relaxed.has(segKey(s)))) continue;
+      if (!spread(g, list, horiz, o)) failed.push(...g);
+    }
+    if (!failed.length) return;
+    for (const s of failed) relaxed.add(segKey(s));
+  }
+}
+
+function channelSegs(list: Poly[], horiz: boolean, obst: Rect[], o: RouteOptions, relaxed: Set<string>): Seg[] {
   const C = (p: Pt) => (horiz ? p.y : p.x), A = (p: Pt) => (horiz ? p.x : p.y);
   const segs: Seg[] = [];
   list.forEach((w, wi) => {
@@ -438,96 +569,149 @@ function nudge(list: { id: string; pts: Pt[] }[], horiz: boolean, obst: Rect[], 
       const p = w.pts[i], q = w.pts[i + 1];
       if (Math.abs(C(p) - C(q)) > EPS || Math.abs(A(p) - A(q)) < EPS) continue;
       const s: Seg = { w: wi, i, c: C(p), lo: Math.min(A(p), A(q)), hi: Math.max(A(p), A(q)), fixed: i === 0 || i === n - 2, room: [0, 0] };
-      s.room = s.fixed ? [s.c, s.c] : room(s, w.pts, horiz, obst, o);
+      s.room = s.fixed ? [s.c, s.c] : room(s, w.pts, horiz, obst, o, relaxed.has(segKey(s)));
       segs.push(s);
     }
   });
   segs.sort((s, t) => s.lo - t.lo || s.c - t.c || s.w - t.w || s.i - t.i);
-  // clusters: union-find over interacting pairs
+  return segs;
+}
+
+/**
+ * Groups of segments that may interact: union-find over pairs of different wires with overlapping spans whose
+ * rooms overlap or come closer than `gap`.
+ */
+function clusters(segs: Seg[], gap: number): Seg[][] {
   const parent = segs.map((_, k) => k);
   const find = (k: number): number => (parent[k] === k ? k : (parent[k] = find(parent[k])));
   for (let a = 0; a < segs.length; a++) {
     const s = segs[a];
-    for (let b = a + 1; b < segs.length && segs[b].lo < s.hi - OV; b++) {
+    for (let b = a + 1; b < segs.length && segs[b].lo < s.hi + OV; b++) {
       const t = segs[b];
       if (s.w === t.w || !spansOverlap(s, t)) continue;
-      if (Math.max(s.room[0], t.room[0]) > Math.min(s.room[1], t.room[1]) + EPS) continue;
+      if (Math.max(s.room[0], t.room[0]) >= Math.min(s.room[1], t.room[1]) + gap - EPS) continue;
       parent[find(a)] = find(b);
     }
   }
   const groups = new Map<number, Seg[]>();
   segs.forEach((s, k) => { const r = find(k); const g = groups.get(r); if (g) g.push(s); else groups.set(r, [s]); });
-  for (const g of groups.values()) if (g.length > 1 && g.some((s) => !s.fixed)) spread(g, list, horiz, o);
+  return [...groups.values()];
 }
 
-function spread(cluster: Seg[], list: { id: string; pts: Pt[] }[], horiz: boolean, o: RouteOptions) {
-  // Order across the channel (ascending coordinate): start from the current order, then insert each segment
-  // before the first one it must precede (pairwise rule, only between segments whose spans overlap).
+/**
+ * Place the segments of one cluster on separate tracks. Returns false when no placement keeps every pair of
+ * overlapping segments `minTrackSpacing` apart inside their rooms (the best effort is applied anyway).
+ */
+function spread(cluster: Seg[], list: Poly[], horiz: boolean, o: RouteOptions): boolean {
+  const minSp = o.minTrackSpacing;
+  const spacings: number[] = [];
+  for (let sp = o.trackSpacing; sp > minSp + EPS; sp *= 0.8) spacings.push(sp);
+  spacings.push(minSp);
+  const place = (ord: Seg[]) => { for (const sp of spacings) { const p = placeTracks(ord, sp); if (p) return p; } return undefined; };
+  // Preferred order across the channel (ascending coordinate): start from the current order, then insert each
+  // segment before the first one it must precede (pairwise rule, only between segments of different wires whose
+  // spans overlap and whose rooms let them swap).
   const start = [...cluster].sort((s, t) => s.c - t.c || cmpStr(list[s.w].id, list[t.w].id) || s.lo - t.lo);
-  const order: Seg[] = [];
+  let order: Seg[] = [];
   for (const s of start) {
     let at = order.length;
     for (let q = 0; q < order.length; q++) {
-      if (!spansOverlap(s, order[q])) continue;
-      const r = sideOrder(list, s, order[q], horiz);
-      if (r < 0 || (r === 0 && s.c < order[q].c - EPS)) { at = q; break; }
+      const t = order[q];
+      if (!spansOverlap(s, t) || s.w === t.w || !roomsMeet(s, t)) continue; // order fixed by the wire / the rooms
+      const r = sideOrder(list, s, t, horiz);
+      if (r < 0 || (r === 0 && s.c < t.c - EPS)) { at = q; break; }
     }
     order.splice(at, 0, s);
   }
-  const n = order.length;
-  const lo = order.map((s) => s.room[0]), hi = order.map((s) => s.room[1]);
-  const L = Math.max(...lo), H = Math.min(...hi);
-  const centre = L <= H && Number.isFinite(L) && Number.isFinite(H) ? (L + H) / 2 : order.reduce((a, s) => a + s.c, 0) / n;
-  const place = (sp: number) => {
-    const p = order.map((_, k) => centre + (k - (n - 1) / 2) * sp);
-    for (let it = 0; it < 6; it++) {
-      for (let k = 0; k < n; k++) {
-        for (let j = 0; j < k; j++) if (spansOverlap(order[j], order[k])) p[k] = Math.max(p[k], p[j] + sp);
-        p[k] = Math.min(Math.max(p[k], lo[k]), hi[k]);
-      }
-      for (let k = n - 1; k >= 0; k--) {
-        for (let j = k + 1; j < n; j++) if (spansOverlap(order[j], order[k])) p[k] = Math.min(p[k], p[j] - sp);
-        p[k] = Math.min(Math.max(p[k], lo[k]), hi[k]);
-      }
-    }
-    let ok = true;
-    for (let k = 0; k < n && ok; k++) for (let j = 0; j < k; j++) {
-      if (spansOverlap(order[j], order[k]) && p[k] - p[j] < sp - 1e-3) { ok = false; break; }
-    }
-    return { p, ok };
-  };
-  let res = place(o.trackSpacing);
-  for (let sp = o.trackSpacing * 0.8; !res.ok && sp >= o.minTrackSpacing - EPS; sp = sp > o.minTrackSpacing ? Math.max(o.minTrackSpacing, sp * 0.8) : -1) {
-    res = place(sp);
-    if (sp === o.minTrackSpacing) break;
+  let p = place(order);
+  if (!p) {
+    // The preferred order does not fit the rooms: the current order across the channel (ties by room). It always
+    // fits with spacing 0 (every segment where it is).
+    order = [...cluster].sort((s, t) => s.c - t.c || s.room[0] - t.room[0] || s.room[1] - t.room[1]
+      || cmpStr(list[s.w].id, list[t.w].id) || s.lo - t.lo);
+    p = place(order);
+  }
+  const ok = !!p;
+  if (!p) {
+    // Too narrow even at minTrackSpacing: the widest spacing that fits (bisection), so the wires at least do not
+    // coincide; the caller retries with relaxed rooms.
+    let a = 0, b = minSp;
+    for (let it = 0; it < 12; it++) { const m = (a + b) / 2; if (placeTracks(order, m)) a = m; else b = m; }
+    p = placeTracks(order, a) ?? order.map((s) => s.c);
   }
   order.forEach((s, k) => {
     if (s.fixed) return;
     const pts = list[s.w].pts;
-    for (const q of [pts[s.i], pts[s.i + 1]]) { if (horiz) q.y = res.p[k]; else q.x = res.p[k]; }
+    for (const q of [pts[s.i], pts[s.i + 1]]) { if (horiz) q.y = p[k]; else q.x = p[k]; }
   });
+  return ok;
+}
+
+/**
+ * Track positions for segments in `order` (ascending across the channel): every pair with overlapping spans at
+ * least `sp` apart, each inside its room, as close as possible to a bundle centred on the line the segments share.
+ * Exact for this order (difference constraints on a chain: earliest / latest positions, then a greedy pass between
+ * them).
+ * Undefined if infeasible.
+ */
+function placeTracks(order: Seg[], sp: number): number[] | undefined {
+  const n = order.length;
+  const lo = order.map((s) => s.room[0]), hi = order.map((s) => s.room[1]);
+  // Pairs to keep apart: spans overlap, and the rooms do not already keep them apart. Two port segments are left
+  // as they are (nothing to place here, they must not hold up the rest; see splitEnd), and so are two pieces of
+  // one wire that merely meet end to end (a split stub and the rest of its segment).
+  const ov: boolean[][] = order.map((s, k) => order.map((t, j) => j !== k && spansOverlap(s, t)
+    && Math.max(s.room[0], t.room[0]) - Math.min(s.room[1], t.room[1]) < sp && !(s.fixed && t.fixed)
+    && !(s.w === t.w && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) <= OV_TOL)));
+  const early = new Array<number>(n), late = new Array<number>(n);
+  for (let k = 0; k < n; k++) {
+    let e = lo[k];
+    for (let j = 0; j < k; j++) if (ov[k][j]) e = Math.max(e, early[j] + sp);
+    if (e > hi[k] + 1e-6) return undefined;
+    early[k] = e;
+  }
+  for (let k = n - 1; k >= 0; k--) {
+    let l = hi[k];
+    for (let j = k + 1; j < n; j++) if (ov[k][j]) l = Math.min(l, late[j] - sp);
+    late[k] = Math.max(l, early[k]);
+  }
+  const p = new Array<number>(n);
+  for (let k = 0; k < n; k++) {
+    // Wanted: a bundle centred on the line the segments share now (the channel the search chose).
+    let below = 0, above = 0, min = early[k];
+    for (let j = 0; j < n; j++) {
+      if (!ov[k][j]) continue;
+      if (j < k) min = Math.max(min, p[j] + sp);
+      if (Math.abs(order[j].c - order[k].c) < sp) { if (j < k) below++; else above++; }
+    }
+    const want = order[k].c + ((below - above) / 2) * sp;
+    p[k] = Math.min(Math.max(want, min), late[k]);
+  }
+  return p;
 }
 
 /**
  * Range the segment's line may move to: clear of foreign boxes (minClearance) along its span, and not past the
  * far ends of its neighbouring segments (which would fold the wire back); a neighbour that is a port stub keeps
- * at least 6 units.
+ * at least 6 units. `relax` (a channel too narrow otherwise): only 0.5 from boxes, 1 from bends and 3 for a port
+ * stub, and a box the segment already runs through (no route around it) does not hold it.
  */
-function room(s: Seg, pts: Pt[], horiz: boolean, obst: Rect[], o: RouteOptions): [number, number] {
+function room(s: Seg, pts: Pt[], horiz: boolean, obst: Rect[], o: RouteOptions, relax = false): [number, number] {
   let lo = -Infinity, hi = Infinity;
-  const m = o.minClearance;
+  const m = relax ? Math.min(0.5, o.minClearance) : o.minClearance;
   for (const r of obst) {
     const [a0, a1, c0, c1] = horiz ? [r.x0, r.x1, r.y0, r.y1] : [r.y0, r.y1, r.x0, r.x1];
     if (a1 + m <= s.lo + EPS || a0 - m >= s.hi - EPS) continue;
     if (c1 + m <= s.c + EPS) lo = Math.max(lo, c1 + m);
     else if (c0 - m >= s.c - EPS) hi = Math.min(hi, c0 - m);
-    else return [s.c, s.c]; // already inside a box's clearance: leave it
+    else if (!relax) return [s.c, s.c]; // already inside a box's clearance: leave it
   }
   const C = (p: Pt) => (horiz ? p.y : p.x);
   const n = pts.length;
   for (const [k, isEnd] of [[s.i - 1, s.i - 1 === 0], [s.i + 2, s.i + 2 === n - 1]] as const) {
     if (k < 0 || k >= n) continue;
-    const e = C(pts[k]), gap = isEnd ? 6 : 2;
+    const e = C(pts[k]), gap = isEnd ? (relax ? 3 : 6) : (relax ? 1 : 2);
+    if (Math.abs(e - s.c) < EPS) continue; // zero-length neighbour (a split port stub, splitEnd): becomes a jog
     if (e < s.c) lo = Math.max(lo, e + gap); else hi = Math.min(hi, e - gap);
   }
   if (lo > s.c) lo = s.c;
@@ -542,9 +726,9 @@ function room(s: Seg, pts: Pt[], horiz: boolean, obst: Rect[], o: RouteOptions):
  */
 function sideOrder(list: { id: string; pts: Pt[] }[], s: Seg, t: Seg, horiz: boolean): number {
   const orient = (sg: Seg) => {
-    const pts = list[sg.w].pts;
-    const a = horiz ? pts[sg.i].x : pts[sg.i].y, b = horiz ? pts[sg.i + 1].x : pts[sg.i + 1].y;
-    return a <= b ? { pts, i: sg.i } : { pts: [...pts].reverse(), i: pts.length - 2 - sg.i };
+    const { pts, i } = cleanPath(list[sg.w].pts, sg.i);
+    const a = horiz ? pts[i].x : pts[i].y, b = horiz ? pts[i + 1].x : pts[i + 1].y;
+    return a <= b ? { pts, i } : { pts: [...pts].reverse(), i: pts.length - 2 - i };
   };
   const P = orient(s), Q = orient(t);
   const fwd = parting(P.pts, P.i + 1, Q.pts, Q.i + 1, 1);
@@ -553,6 +737,30 @@ function sideOrder(list: { id: string; pts: Pt[] }[], s: Seg, t: Seg, horiz: boo
   if (!left) return 0;
   // Travel +x: left = smaller y. Travel +y: left = larger x.
   return horiz ? -left : left;
+}
+
+/**
+ * The polyline without zero-length segments and collinear middle points (as simplify; a split stub, splitEnd,
+ * leaves both), and the index of the segment that contains segment `i` of the input.
+ */
+function cleanPath(pts: Pt[], i: number): { pts: Pt[]; i: number } {
+  const out: Pt[] = [];
+  let at = 0;
+  for (let k = 0; k < pts.length; k++) {
+    const p = pts[k], last = out[out.length - 1];
+    if (!last || Math.abs(last.x - p.x) > EPS || Math.abs(last.y - p.y) > EPS) {
+      out.push(p);
+      while (out.length >= 3) {
+        const a = out[out.length - 3], b = out[out.length - 2], c = out[out.length - 1];
+        const col = (Math.abs(a.x - b.x) < EPS && Math.abs(b.x - c.x) < EPS) || (Math.abs(a.y - b.y) < EPS && Math.abs(b.y - c.y) < EPS);
+        if (!col) break;
+        out.splice(out.length - 2, 1);
+        if (at > out.length - 2) at = out.length - 2;
+      }
+    }
+    if (k === i) at = out.length - 1;
+  }
+  return { pts: out, i: Math.min(at, out.length - 2) };
 }
 
 /**

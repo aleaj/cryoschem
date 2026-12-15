@@ -3,6 +3,57 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); the setup file format is versioned
 separately (`cryoschem/setup@1`).
 
+## [Unreleased]
+
+### Added
+- **50 Ω termination on a port**: tick "50 Ω" next to a port in the inspector (or right-click the port) to put a
+  termination directly on it, drawn as a small load at the port, instead of a separate termination element and wire.
+  Stored as `terminatedPorts` on the element (a hardware change in the version compare); a terminated port takes no
+  wire. The simulation loads it like a termination element.
+- **Heated load with thermometer** (`rfthermometer`, Thermometry): a temperature-controlled 50 Ω load for
+  noise-temperature calibration, one RF port `p` (top); simulated as a matched load (its temperature is not used).
+- **Touchstone files by drag and drop**, like PDFs and in the same drop (mixed drops work): a `.s1p` … `.s9p` (any
+  case, any N) dropped on an element or on the inspector's S-parameters section becomes the unit's measured data; dropped
+  on the Part section, the part's vendor / datasheet data. The file is checked before it is stored (it must parse, its
+  data must fit the port count of its name, e.g. a 2-port file named `.s1p` is refused), a port count that differs from the
+  element's RF ports is shown with the simulation's port mapping and must be confirmed, and replacing existing data asks
+  first. Touchstone data live in the setup, so this works without the local server (web demo too). The "Attach .sNp"
+  buttons use the same checks.
+- **Fill from PDF** (review dialog): after a PDF is attached (or with "Read values…" on an attachment) its text is read in
+  the browser (pdf.js) and labelled values are proposed: serial number, model / part number and manufacturer, and the
+  component type's numeric parameters with a unit (gain, noise temperature, attenuation, band, …; units converted). Each
+  proposal shows the line and page it was read from, plus notes such as "typical" or "lower bound (>)"; nothing changes
+  until values are ticked and applied (one undo step). Values on plots and S-parameters are not read from PDFs. PDFs that
+  need a password to open, and scanned PDFs without a text layer, are reported plainly. pdf.js is loaded only when a PDF
+  is read; the single-file build leaves it out (the feature is not offered there).
+- docs/AGENT-EDITING.md: how an agent fills a unit from its attached PDF.
+
+### Changed
+- The **directional coupler** is drawn mirror-symmetric: main line in (bottom) → out (top), coupled line beside it
+  drawn as a U whose ends leave on the left: iso next to out, cpl next to in. Before, iso was on the top side. Port ids
+  are unchanged, so existing files keep their wires; wires to iso are routed to its new place (layout only).
+- **Tidy layout**: a load element on a side port (e.g. a 50 Ω termination element on a coupler's iso port, now on the
+  left) sits beside its host in the host's row, or in the row above when a wire into another port on that side (the
+  coupler's cpl) needs the row; before, side-port loads always took the host's row.
+- The **example** terminates the couplers' iso ports with `terminatedPorts` instead of separate termination elements
+  and wires; the Drive 2 coupler sits right of the Drive 2 column, so the drive enters its cpl port from the left.
+- Port names: a top / bottom port name whose right neighbour carries a 50 Ω termination glyph is written left of its
+  lead (it used to run into the glyph and was left out of the export).
+- The 1.0 thermometer (two DC pins a, b) is now named **Resistance thermometer (DC sensor)**; its id `thermometer`
+  and its pins are unchanged, so existing files load as before.
+
+### Fixed
+- **Wires never lie on top of each other** (canvas and export): parallel wires keep a minimum gap, also next to
+  elements and where ports happen to line up; a channel too narrow for the usual spacing gets the widest spacing that
+  fits. Routing is also about 30 % faster.
+- A wire from a top / bottom port with its name beside the lead (e.g. switch port numbers) turns only past the name,
+  not along the row of names.
+- Export: element text starts past the port names written outside on that side of the element (e.g. `in` of a
+  rotated coupler overlapped the text), as on the canvas.
+
+### Dependencies
+- `pdfjs-dist` (Apache-2.0), loaded on demand.
+
 ## [1.0.0] - 2026-12-14
 
 First public release.

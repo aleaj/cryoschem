@@ -98,3 +98,20 @@ export function rtEquipmentFixture(): Setup {
     ],
   };
 }
+
+/**
+ * The example setup with 50 Ω termination elements (term1, term2) wired to the couplers' iso ports instead of
+ * `terminatedPorts`, at the positions the example used before (v1.0), i.e. before tidy.
+ */
+export function couplerLoadFixture(): Setup {
+  const s = structuredClone(exampleSetup);
+  const load = (id: string, x: number, y: number): Instance => ({ id, type: 'termination', stage: 'MXC', position: { x, y } });
+  return {
+    ...s,
+    components: [
+      ...s.components.map(({ terminatedPorts: _, ...c }) => c), // the example terminates only the couplers' iso ports
+      load('term1', 448, 888), load('term2', 718, 908),
+    ],
+    connections: [...s.connections, wire('cpl1', 'iso', 'term1', 'p'), wire('cpl2', 'iso', 'term2', 'p')],
+  };
+}

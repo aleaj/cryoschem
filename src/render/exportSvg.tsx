@@ -14,7 +14,10 @@
  */
 import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { baseSize, nodeBox, placedTransform, PORT_LABEL_FONT, portLabelLayout, rotationOf, scaleOf, type Pt } from '../layout/geometry';
+import {
+  baseSize, nodeBox, placedTransform, PORT_LABEL_FONT, portLabelLayout, rotationOf, scaleOf, TERM_GLYPH, terminationGlyphs, terminationRect,
+  terminationReach, type Pt, type TerminationGlyph,
+} from '../layout/geometry';
 import { longestSegmentMid, roundedPath, routeWires } from '../layout/route';
 import { stretchGaps } from '../layout/stretch';
 import { TIDY_COMPACT, tidySetup, type TidyOptions } from '../layout/tidy';
@@ -23,7 +26,7 @@ import { tagColor, usedTags } from '../model/tags';
 import { cableColor, usedMaterials } from '../model/materials';
 import { partName, portsOf, stageTop, summary, wireStyle } from '../model/resolve';
 import type { ComponentType, Connection, Instance, Setup } from '../model/types';
-import { SymbolGlyph } from '../symbols/Symbol';
+import { SymbolGlyph, TerminationMark } from '../symbols/Symbol';
 import { bomRows, cableRows, hasBusWires, legendEntries } from './legend';
 import {
   DETAILED_MIN_PT, DETAILED_PREFERRED_PT, FONT_FAMILY, PAPER_MM, PT_MM, PUB_SYMBOL_RANGE, withDefaults,
@@ -146,7 +149,8 @@ interface Diagram {
   /** The setup that was laid out (a compacted copy for the compact publication layout). */
   setup: Setup;
   bbox: Rect;
-  comps: { inst: Instance; box: { x: number; y: number; width: number; height: number }; type?: ComponentType; portCount: number }[];
+  /** `terms`: 50 Ω termination glyphs on ports (layout/geometry.ts terminationGlyphs), relative to the box. */
+  comps: { inst: Instance; box: { x: number; y: number; width: number; height: number }; type?: ComponentType; portCount: number; terms: TerminationGlyph[] }[];
   /** `color`: cable material colour (only with DiagramStyle.cableColours). */
   wires: { id: string; pts: Pt[]; bus: boolean; mid: Pt; color?: string }[];
   texts: TextBlock[];
@@ -178,8 +182,18 @@ const blockWidth = (lines: TextLine[], fontU: number) => Math.max(0, ...lines.ma
 /** Positions of everything in the drawing, in canvas units. Pure. */
 function layoutDiagram(setup: Setup, st: DiagramStyle): Diagram {
   const comps = setup.components.map((inst) => ({
-    inst, box: nodeBox(inst, setup), type: typeOf(inst.type, setup), portCount: portsOf(inst, setup).length,
+    inst, box: nodeBox(inst, setup), type: typeOf(inst.type, setup), portCount: portsOf(inst, setup).length, terms: terminationGlyphs(inst, setup),
   }));
+  // Element text starts past the termination glyphs on that side of the box, and past the port names written
+  // outside on that side (beside a lead, or beyond a glyph's tip; geometry.portLabelLayout), as on the canvas
+  // (labelBoxes.rightPortTextWidth).
+  const termReach = (c: Diagram['comps'][number], side: 'left' | 'right') => {
+    const names = portLabelLayout(c.inst, setup).filter((l) => !l.inside && !l.rotate && l.side === side);
+    const w = (l: (typeof names)[number]) => textWidth(l.text, st.portFontU) + 0.5;
+    return Math.max(terminationReach(c.terms, side), ...names.map((l) => (side === 'right' ? l.x - c.box.width : -l.x) + w(l)));
+  };
+  const textRight = (c: Diagram['comps'][number]) => c.box.x + c.box.width + termReach(c, 'right') + st.gapU;
+  const textLeft = (c: Diagram['comps'][number]) => c.box.x - termReach(c, 'left') - st.gapU;
   // Wires from the orthogonal router, on the setup actually drawn (possibly a compact-tidied copy). Track spacing
   // is in canvas units: keep at least ~1.5 stroke widths of white between neighbouring tracks at this scale.
   // The element text's preferred place (right of the box, placed below) is a soft obstacle for the wires.
@@ -187,7 +201,7 @@ function layoutDiagram(setup: Setup, st: DiagramStyle): Diagram {
     const lines = elementText(c.inst, st);
     if (!lines.length) return [];
     const top = c.box.y + c.box.height / 2 - blockHeight(lines, st.fontU) / 2;
-    return [grow(blockAt(lines, c.box.x + c.box.width + st.gapU, top, st.fontU, 'start').rect, st.gapU)];
+    return [grow(blockAt(lines, textRight(c), top, st.fontU, 'start').rect, st.gapU)];
   });
   const routes = routeWires(setup, {
     trackSpacing: Math.max(6, 2.5 * st.wireU), minTrackSpacing: Math.max(2.5, 1.8 * st.wireU), labelRects, labelPenalty: 6,
@@ -200,7 +214,14 @@ function layoutDiagram(setup: Setup, st: DiagramStyle): Diagram {
     wires.push({ id: c.id, pts, bus: wireStyle(c, setup).bus, mid: longestSegmentMid(pts), ...(color ? { color } : {}) });
   }
 
-  const boxRects = comps.map((c) => ({ id: c.inst.id, rect: { x0: c.box.x, y0: c.box.y, x1: c.box.x + c.box.width, y1: c.box.y + c.box.height } }));
+  // Element boxes, and the termination glyphs on their ports (own id: other text keeps off them, the content box includes them).
+  const boxRects = comps.flatMap((c) => [
+    { id: c.inst.id, rect: { x0: c.box.x, y0: c.box.y, x1: c.box.x + c.box.width, y1: c.box.y + c.box.height } },
+    ...c.terms.map((g) => {
+      const q = terminationRect(g);
+      return { id: `${c.inst.id}#${g.port}`, rect: { x0: c.box.x + q.x0, y0: c.box.y + q.y0, x1: c.box.x + q.x1, y1: c.box.y + q.y1 } };
+    }),
+  ]);
   const segRects: Rect[] = [];
   for (const w of wires) {
     const d = (w.bus ? st.busU : st.wireU) / 2 + 0.5;
@@ -288,10 +309,10 @@ function layoutDiagram(setup: Setup, st: DiagramStyle): Diagram {
       !boxRects.some((b) => b.id !== c.inst.id && overlaps(rect, b.rect)) &&
       !segRects.some((q) => overlaps(rect, q)) &&
       !texts.some((t) => overlaps(rect, t.rect));
-    const right = blockAt(lines, c.box.x + c.box.width + st.gapU, top, st.fontU, 'start');
+    const right = blockAt(lines, textRight(c), top, st.fontU, 'start');
     let pick = right;
     if (!free(right.rect)) {
-      const left = blockAt(lines, c.box.x - st.gapU, top, st.fontU, 'end');
+      const left = blockAt(lines, textLeft(c), top, st.fontU, 'end');
       if (free(left.rect)) pick = left;
       else nOverlap++;
     }
@@ -432,11 +453,12 @@ function DiagramSvg({ d, st }: { d: Diagram; st: DiagramStyle }) {
         ))}
       </g>
       <g id="components" color={c.ink} data-ink={c.ink}>
-        {d.comps.map(({ inst, box, type, portCount }) => {
+        {d.comps.map(({ inst, box, type, portCount, terms }) => {
           const col = st.tagColours ? tagColor(setup, inst) : undefined;
           return (
             <g key={inst.id} id={`comp-${safeId(inst.id)}`} transform={`translate(${r(box.x)} ${r(box.y)})`} color={col} data-ink={col}>
               <PlacedGlyph type={type} inst={inst} setup={setup} portCount={portCount} strokeScale={st.strokeScale} />
+              {terms.map((g) => <TerminationMark key={g.port} side={g.side} x={r(g.x)} y={r(g.y)} k={g.k} dims={TERM_GLYPH} strokeScale={r6(st.strokeScale)} />)}
             </g>
           );
         })}

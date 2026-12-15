@@ -8,6 +8,7 @@ import { migrateSetup } from './migrate';
  *  - positions rounded to 0.1 canvas units (tidy layout may place a node off the 5 px grid so that ports line up)
  *  - customTypes omitted when empty (files without custom types are unchanged)
  *  - tags (Setup.tags, and the tag id lists of elements and wires) sorted, omitted when empty
+ *  - terminated ports of an element (Instance.terminatedPorts) sorted, duplicates dropped, omitted when empty
  *  - categories (category colours) and materials (wire colours) sorted by name, omitted when empty
  *  - attachments keep their order (the order the user attached them); PDFs are files in datasheets/, only their path is stored
  * Stages and lines keep their order (it is meaningful), as do ports and params inside a custom type.
@@ -21,6 +22,7 @@ export function serializeSetup(setup: Setup): string {
         // Layout transform: omitted at its default (rotation 0, scale 1) so untransformed files are unchanged.
         rotation: c.rotation ? c.rotation : undefined,
         scale: c.scale !== undefined && c.scale !== 1 ? Math.round(c.scale * 1000) / 1000 : undefined,
+        terminatedPorts: c.terminatedPorts?.length ? [...new Set(c.terminatedPorts)].sort() : undefined,
       }))
       .sort(byId),
     connections: [...setup.connections].map((c) => ({ ...c, tags: c.tags?.length ? [...c.tags].sort() : undefined })).sort(byId),

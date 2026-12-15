@@ -6,11 +6,13 @@ import { stageTop } from '../model/resolve';
 import { serializeSetup } from '../model/serialize';
 import { SETUP_SCHEMA, type Instance, type Setup } from '../model/types';
 import { insertDcLooms } from '../library/templates';
-import { approxRoute, nodeHeight, nodeWidth, portPosition, routeBetween, smoothstepRoute, wiresThroughNodes } from './geometry';
+import {
+  approxRoute, nodeHeight, nodeWidth, portPosition, routeBetween, routeHitsBox, smoothstepRoute, terminationRects, wiresThroughNodes,
+} from './geometry';
 import { layoutReport, wireConflicts } from './layoutMetrics';
-import { routeWires } from './route';
+import { routeWires, routeWiresReport } from './route';
 import { TIDY_COMPACT, TIDY_DEFAULTS, tidySetup } from './tidy';
-import { dcLoomFixture, freeBottomPorts, rtEquipmentFixture, sidePortFixture, twelvePortFixture } from './tidyFixtures';
+import { couplerLoadFixture, dcLoomFixture, freeBottomPorts, rtEquipmentFixture, sidePortFixture, twelvePortFixture } from './tidyFixtures';
 
 const MIN_STAGE = TIDY_DEFAULTS.minStageHeight as number;
 
@@ -84,11 +86,11 @@ describe('geometry', () => {
     // the approximation is kept as a documented fallback
     expect(approxRoute(P(0, 100, 'top'), P(30, 50, 'top'))).toEqual([P(0, 100, 'top'), { x: 0, y: 30 }, { x: 30, y: 30 }, P(30, 50, 'top')]);
   });
-  it('detects the smoothstep wires through term1 / term2 in the original the example setup layout', () => {
-    // (the orthogonal router goes around them; tidy wants them straight, so it checks smoothstep paths)
-    expect(wiresThroughNodes(exampleSetup, 4, smoothstepRoute)).toEqual([
+  it('detects the smoothstep wire through term1 in the untidied coupler-load fixture (loads where v1.0 had them)', () => {
+    // (the orthogonal router goes around it; tidy wants wires straight, so it checks smoothstep paths)
+    expect(wiresThroughNodes(exampleSetup, 4, smoothstepRoute)).toEqual([]);
+    expect(wiresThroughNodes(couplerLoadFixture(), 4, smoothstepRoute)).toEqual([
       { node: 'term1', wire: 'w-in3-ecco.2-cpl1.cpl' },
-      { node: 'term2', wire: 'w-drive2-ecco.2-cpl2.cpl' },
     ]);
   });
 });
@@ -145,23 +147,17 @@ describe('tidySetup on the example setup', () => {
     expect(byId.get('sw1')!.position.y).toBeGreaterThan(circ.position.y);
   });
 
-  it('hangs the 50 Ω loads above their couplers, beside the iso port, off every wire', () => {
-    for (const [load, cpl] of [['term1', 'cpl1'], ['term2', 'cpl2']] as const) {
-      const l = byId.get(load)!, c = byId.get(cpl)!;
-      const isoX = portPosition(c, 'iso', t)!.x;
-      expect(l.position.y, load).toBeLessThan(c.position.y);
-      expect(c.position.y - l.position.y, load).toBeLessThanOrEqual(2 * TIDY_DEFAULTS.rowPitch);
-      const left = l.position.x + 44 + TIDY_DEFAULTS.stubGap <= isoX, right = l.position.x - TIDY_DEFAULTS.stubGap >= isoX;
-      expect(left || right, load).toBe(true);
-      expect(Math.abs(isoX - (l.position.x + 22)), load).toBeLessThan(TIDY_DEFAULTS.colPitch / 2);
-      const w = t.connections.find((x) => x.to.component === load || x.from.component === load)!;
-      expect(Math.min(...smoothstepRoute(w, t)!.map((q) => q.y)), load).toBe(l.position.y - 20); // ⊓ over the load
-    }
+  it('keeps the 50 Ω terminations on the couplers’ iso ports clear of every wire', () => {
+    for (const id of ['cpl1', 'cpl2']) expect(byId.get(id)!.terminatedPorts, id).toEqual(['iso']);
+    const glyphs = ['cpl1', 'cpl2'].flatMap((id) => terminationRects(byId.get(id)!, t))
+      .map((r) => ({ x: r.x0, y: r.y0, width: r.x1 - r.x0, height: r.y1 - r.y0 }));
+    expect(glyphs).toHaveLength(2);
+    for (const [id, route] of routeWires(t)) for (const g of glyphs) expect(routeHitsBox(route, g, 0), id).toBe(false);
   });
 
-  it('places the drive-line coupler right of Drive 2 (fed into its left port), below SW2 (fed from port 5), the sample under it', () => {
-    const feed = portPosition(byId.get('drive2-ecco')!, '2', t)!, cpl = portPosition(byId.get('cpl2')!, 'cpl', t)!;
-    expect(cpl.x - feed.x).toBeGreaterThanOrEqual(TIDY_DEFAULTS.sideGap);
+  it('places the drive-line coupler below SW2 (fed from port 5), the sample under it; Drive 2 reaches its cpl port clear of every element', () => {
+    // cpl is on the left side (below iso, next to in): the drive line comes in from the left.
+    expect(routeWiresReport(t).through.filter((x) => x.wire === 'w-drive2-ecco.2-cpl2.cpl')).toEqual([]);
     expect(Math.abs(portPosition(byId.get('sample')!, '1', t)!.x - portPosition(byId.get('cpl2')!, 'in', t)!.x)).toBeLessThan(1e-6);
     expect(byId.get('cpl2')!.position.y).toBeGreaterThan(byId.get('sw2')!.position.y);
   });
@@ -178,17 +174,51 @@ describe('tidySetup on the example setup', () => {
     expect(order(t)).toEqual(exampleSetup.lines.map((l) => l.id));
   });
 
-  it('has at most 2 wire crossings as routed (3 with the previous tidy)', () => {
-    expect(crossings(t)).toBeLessThanOrEqual(2);
+  it('has at most 1 wire crossing as routed (2 with cpl at the bottom of the coupler, 3 with the previous tidy)', () => {
+    expect(crossings(t)).toBeLessThanOrEqual(1);
   });
 
-  it('reorderLines: true moves Drive 2 next to Out 1, which removes all crossings', () => {
+  it('reorderLines: true never adds crossings (here the input order is kept: the one crossing left is at coupler cpl2)', () => {
+    // Drive 2 enters cpl2.cpl (left side) from the left, so cpl2 sits right of the Drive 2 column, while its out port
+    // is fed from SW2.5 (Out 3 column, further left): the SW2 → cpl2.out wire crosses Drive 2's run into cpl. No line
+    // order avoids that while Out 3 stays left of Drive 2.
     const r = tidySetup(exampleSetup, { reorderLines: true });
-    expect(order(r)).toEqual(['in1', 'out1', 'drive2', 'in3', 'out3', 'in2', 'drive1', 'out2']);
-    expect(crossings(r)).toBe(0);
+    expect(order(r)).toEqual(exampleSetup.lines.map((l) => l.id));
+    expect(crossings(r)).toBeLessThanOrEqual(crossings(t));
+    expect(crossings(r)).toBeLessThanOrEqual(1);
     const ss = (s: Setup) => wireConflicts(new Map(s.connections.map((w) => [w.id, smoothstepRoute(w, s)!]))).crossings;
     expect(ss(r)).toBeLessThanOrEqual(ss(t));
     expectSaneLayout(exampleSetup, r);
+  });
+});
+
+describe('50 Ω load elements on the couplers’ iso ports (left side), the drive wires into cpl from the left', () => {
+  const s = couplerLoadFixture();
+  const t = tidySetup(s);
+  const byId = new Map(t.components.map((c) => [c.id, c]));
+
+  it('is sane, idempotent and deterministic', () => {
+    expectSaneLayout(s, t);
+    expect(tidySetup(t)).toEqual(t);
+    const shuffled = { ...s, components: [...s.components].reverse(), connections: [...s.connections].reverse() };
+    for (const c of tidySetup(shuffled).components) expect(c.position, c.id).toEqual(byId.get(c.id)!.position);
+  });
+
+  it('hangs each load in the row above its coupler, left of the iso port, with a ⊓ wire over it', () => {
+    // The coupler's own row is taken on the left by the wire into cpl (In 3 / Drive 2 come in from the left).
+    for (const [load, cpl] of [['term1', 'cpl1'], ['term2', 'cpl2']] as const) {
+      const l = byId.get(load)!, c = byId.get(cpl)!;
+      const iso = portPosition(c, 'iso', t)!;
+      expect(c.position.y - l.position.y, load).toBe(TIDY_DEFAULTS.rowPitch);
+      expect(l.position.x + 44 + TIDY_DEFAULTS.stubGap, load).toBeLessThanOrEqual(iso.x);
+      expect(iso.x - (l.position.x + 22), load).toBeLessThan(TIDY_DEFAULTS.colPitch / 2);
+      const w = t.connections.find((x) => x.to.component === load || x.from.component === load)!;
+      expect(Math.min(...smoothstepRoute(w, t)!.map((q) => q.y)), load).toBe(l.position.y - 20); // ⊓ over the load
+    }
+  });
+
+  it('has at most 2 wire crossings as routed, like the example with terminatedPorts', () => {
+    expect(crossings(t)).toBeLessThanOrEqual(2);
   });
 });
 
@@ -385,16 +415,17 @@ describe('tidySetup with DC looms', () => {
   });
 });
 
-describe('stub placement fallbacks', () => {
-  // Line b: attenuator → coupler.out; a 50 Ω load on the coupler's iso port.
+describe('stub placement fallbacks (load on a top port)', () => {
+  // Line b: attenuator → port 1 of a device with two top ports; a 50 Ω load on its port 2. (Until the coupler got
+  // its iso port on the left side, these used the coupler's iso port; a top port keeps them on the top-stub slots.)
   const base = (extra: Instance[], wires: Setup['connections'], feed = 'b-att') => mk([
     { id: 'b-att', type: 'attenuator', line: 'b', stage: 'MXC', position: at(185, 250) },
-    { id: 'cpl', type: 'coupler', stage: 'MXC', position: at(180, 430) },
+    { id: 'cpl', type: 'device', params: { ports: 2 }, stage: 'MXC', position: at(180, 430) },
     { id: 'load', type: 'termination', stage: 'MXC', position: at(140, 340) },
     ...extra,
   ], [
-    { id: 'w-feed-cpl', from: { component: feed, port: '2' }, to: { component: 'cpl', port: 'out' } },
-    { id: 'w-load', from: { component: 'load', port: 'p' }, to: { component: 'cpl', port: 'iso' } },
+    { id: 'w-feed-cpl', from: { component: feed, port: '2' }, to: { component: 'cpl', port: '1' } },
+    { id: 'w-load', from: { component: 'load', port: 'p' }, to: { component: 'cpl', port: '2' } },
     ...wires,
   ]);
   const y = (s: Setup, id: string) => s.components.find((c) => c.id === id)!.position.y;
@@ -422,6 +453,41 @@ describe('stub placement fallbacks', () => {
     expectSaneLayout(s, t);
     expect(tidySetup(t)).toEqual(t);
     expect(y(t, 'load')).toBeLessThan(y(t, 'cpl'));
+  });
+});
+
+describe('stub on a side port: a load on a coupler’s iso port (left)', () => {
+  // Line b: attenuator → coupler.out (top); the load on iso (left, next to out).
+  const base = (extra: Instance[], wires: Setup['connections']) => mk([
+    { id: 'b-att', type: 'attenuator', line: 'b', stage: 'MXC', position: at(185, 250) },
+    { id: 'cpl', type: 'coupler', stage: 'MXC', position: at(180, 430) },
+    { id: 'load', type: 'termination', stage: 'MXC', position: at(140, 340) },
+    ...extra,
+  ], [
+    { id: 'w-feed-cpl', from: { component: 'b-att', port: '2' }, to: { component: 'cpl', port: 'out' } },
+    { id: 'w-load', from: { component: 'load', port: 'p' }, to: { component: 'cpl', port: 'iso' } },
+    ...wires,
+  ]);
+  const pos = (s: Setup, id: string) => s.components.find((c) => c.id === id)!.position;
+  const check = (s: Setup) => {
+    const t = tidySetup(s);
+    expectSaneLayout(s, t);
+    expect(tidySetup(t)).toEqual(t);
+    const iso = portPosition(t.components.find((c) => c.id === 'cpl')!, 'iso', t)!;
+    expect(pos(t, 'load').x + 44 + TIDY_DEFAULTS.sideGap).toBeLessThanOrEqual(iso.x); // left of the coupler
+    return t;
+  };
+
+  it('sits in the coupler’s row while cpl is free', () => {
+    const t = check(base([], []));
+    expect(pos(t, 'load').y).toBe(pos(t, 'cpl').y);
+  });
+
+  it('moves to the row above when a wire comes into cpl from the left (it would run through the load)', () => {
+    const t = check(base([{ id: 'a-att', type: 'attenuator', line: 'a', stage: 'MXC', position: at(0, 250) }],
+      [{ id: 'w-a-cpl', from: { component: 'a-att', port: '2' }, to: { component: 'cpl', port: 'cpl' } }]));
+    expect(pos(t, 'cpl').y - pos(t, 'load').y).toBe(TIDY_DEFAULTS.rowPitch);
+    expect(pos(t, 'a-att').x + 44).toBeLessThanOrEqual(pos(t, 'load').x); // In from the left, past the load
   });
 });
 

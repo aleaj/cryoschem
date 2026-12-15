@@ -5,6 +5,7 @@
  * Assumptions: docs/SIMULATION.md.
  */
 import { typePortsOf } from '../model/resolve';
+import { terminatedPortIds } from '../model/terminations';
 import type { Connection, Instance, PortRef, Setup } from '../model/types';
 import { cableLossDbPerM, CABLE_VELOCITY } from './cables';
 import { type Complex, abs, add, cplx, div, mul, sub } from './complex';
@@ -215,11 +216,21 @@ export function buildNetwork(setup: Setup, start: PortRef, end: PortRef): SimNet
       else loads.push(we);
     }
   }
-  // Element ports without a wire (and not selected): matched loads.
+  // Element ports without a wire (and not selected): matched loads (Γ0). A port with a 50 Ω termination on it
+  // (Instance.terminatedPorts) is loaded the same way, as a `termination` element would load it (its model is
+  // Γ0 too; the connector loss of the wire to it is left out). Listed in the element's notes.
   const wired = new Set(order.flatMap((w) => [portName(w.from), portName(w.to)]));
-  for (const [id, m] of models) for (const p of m.ports) {
-    const pn = `${id}.${p}`;
-    if (!wired.has(pn) && !ext.includes(pn)) loads.push(pn);
+  for (const [id, m] of models) {
+    const term = terminatedPortIds(byId.get(id)!, setup);
+    for (const p of m.ports) {
+      const pn = `${id}.${p}`;
+      if (!wired.has(pn) && !ext.includes(pn)) loads.push(pn);
+    }
+    const on = m.ports.filter((p) => term.has(p));
+    const row = elements.find((e) => e.id === id);
+    if (on.length && row) {
+      row.notes = [...row.notes, `50 Ω termination on port${on.length > 1 ? 's' : ''} ${on.join(', ')}: matched load like a termination element (${20 * Math.log10(GAMMA0)} dB return loss)`];
+    }
   }
   const noLength = wireDefs.filter((w) => !w.knownPhase).length;
   if (noLength) warnings.push(`${noLength === wireDefs.length ? 'No wire has a' : `${noLength} of ${wireDefs.length} wires have no`} cable length: taken as 0 length (all reflections in phase, the worst case). Turn on the ripple band for random phases instead.`);

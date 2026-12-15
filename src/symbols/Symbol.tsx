@@ -385,15 +385,18 @@ const SYMBOLS: Record<string, Draw> = {
       </>
     );
   },
-  // Main line in (bottom, 0.7) → out (top, 0.7) through a tall rounded body. The coupled line is a bracket parallel to
-  // it inside the body; its lower end (next to the input) leaves to cpl (left), its upper end to iso (top, 0.25).
+  // Mirror-symmetric top ↔ bottom. Main line in (bottom, 0.7) → out (top, 0.7) straight through the body; the
+  // coupled line (iso top 0.3, cpl bottom 0.3) steps towards it and runs alongside over the middle of the body (the
+  // coupled section), the gap between the two lines being the coupling.
+  // Main line straight through (in bottom → out top, x = 0.7); the coupled line is a U beside it: its ends leave on
+  // the left (iso at y 0.3 next to out, cpl at y 0.7 next to in), its bottom runs parallel to the main line.
   coupler: () => {
-    const xm = 0.7 * H, xi = 0.25 * H, xa = 25;
+    const xm = f(0.7 * H), yi = f(0.3 * H), yc = f(0.7 * H), xu = f(xm - 5.5), r = 4.5;
     return (
       <>
-        <rect x={19.5} y={4} width={20} height={36} rx={6} {...BODY} />
+        <rect x={6} y={5} width={32} height={34} rx={4} {...BODY} />
         <line x1={xm} y1={0} x2={xm} y2={H} {...O} />
-        <path d={`M${xi} 0 V5.5 Q${xi} 9 ${xi + 3.5} 9 H${xa - 3.5} Q${xa} 9 ${xa} 12.5 V18.5 Q${xa} 22 ${xa - 3.5} 22 H0`} {...O} />
+        <path d={`M0 ${yi} H${f(xu - r)} Q${xu} ${yi} ${xu} ${f(yi + r)} V${f(yc - r)} Q${xu} ${yc} ${f(xu - r)} ${yc} H0`} {...O} />
       </>
     );
   },
@@ -638,7 +641,27 @@ const SYMBOLS: Record<string, Draw> = {
       <path d={`M26 0 V8 H${f(COIL.end.x)} V${f(COIL.end.y)}`} {...D} />
     </>
   ),
-  // Thermometer (temperature calibration): a liquid-in-glass thermometer as the mark, next to the sensor (a
+  // Heated load with thermometer (noise calibration), after the user's reference drawing: a glass thermometer on the
+  // left (liquid filled in the line colour), a resistor (zigzag) in a rounded box, reached by a lead from port p (top,
+  // x = 0.6).
+  rfthermometer: () => {
+    const x = f(0.6 * H), t = 7, hw = 3.2, rb = 4.6, by = 36.5;
+    const neck = f(Math.sqrt(rb * rb - hw * hw));
+    const glass = `M${f(t - hw)} ${f(by - neck)} V${3 + hw} a${hw} ${hw} 0 0 1 ${f(2 * hw)} 0 V${f(by - neck)} a${rb} ${rb} 0 1 1 ${f(-2 * hw)} 0 Z`;
+    const liquid = `M${f(t - 1.3)} ${f(by - neck)} V15 H${f(t + 1.3)} V${f(by - neck)} Z`;
+    return (
+      <>
+        <path d={liquid} {...DOT} />
+        <circle cx={t} cy={by} r={rb - 1.4} {...DOT} />
+        <path d={glass} {...D} strokeWidth={1.3} />
+        {[10, 14, 18, 22].map((y) => <line key={y} x1={f(t + hw)} y1={y} x2={f(t + hw + 2.2)} y2={y} {...D} strokeWidth={0.9} />)}
+        <rect x={16} y={18} width={22} height={22} rx={5} {...BODY} />
+        <line x1={x} y1={0} x2={x} y2={21} {...O} />
+        <path d={`M${x} 21 ${zigzag(x, 21, 37, 3, 4.5, false)}`} {...D} />
+      </>
+    );
+  },
+  // Resistance thermometer (DC sensor): a liquid-in-glass thermometer as the mark, next to the sensor (a
   // meander resistor in its package); dashed leads from the terminals a, b (x 18 and 26, see pinPairs).
   thermometer: () => (
     <>
@@ -710,6 +733,40 @@ export interface SymbolGlyphProps {
   ports?: GlyphPort[];
   /** Multiplies every stroke width of a built-in glyph (default 1). Custom SVG symbols are not affected. */
   strokeScale?: number;
+}
+
+/** Rotation that turns a mark drawn pointing up (out of a top port) to point out of `side`. */
+const SIDE_ANGLE: Record<GlyphPort['side'], number> = { top: 0, right: 90, bottom: 180, left: 270 };
+
+export interface TerminationMarkProps {
+  /** Side of the placed box the port is on (the mark points outward from it). */
+  side: GlyphPort['side'];
+  /** Port centre on the box edge (any frame; the mark is drawn there). */
+  x: number;
+  y: number;
+  /** Element scale: the mark's size is multiplied by it, its strokes are not. */
+  k: number;
+  /** Lead length, cap length, cap half-width at k = 1 (layout/geometry.ts TERM_GLYPH). */
+  dims: { lead: number; cap: number; half: number };
+  /** Multiplies the stroke width (exporter line weights), default 1. */
+  strokeScale?: number;
+}
+
+/**
+ * 50 Ω termination mounted on a port (Instance.terminatedPorts): the `termination` symbol in small, a short lead out
+ * of the port into a filled cap. Pure SVG; drawn by the canvas and the exporter at layout/geometry.ts
+ * terminationGlyphs.
+ */
+export function TerminationMark({ side, x, y, k, dims, strokeScale = 1 }: TerminationMarkProps) {
+  const lead = dims.lead * k, cap = dims.cap * k, hw = dims.half * k;
+  const a = SIDE_ANGLE[side];
+  return (
+    <g transform={`translate(${f(x)} ${f(y)})${a ? ` rotate(${a})` : ''}`}>
+      <line x1={0} y1={0} x2={0} y2={f(-lead)} {...O} strokeWidth={f(1.5 * strokeScale)} />
+      <rect x={f(-hw)} y={f(-lead - cap)} width={f(2 * hw)} height={f(cap)} rx={f(Math.min(hw, cap) * 0.55)}
+        fill="currentColor" stroke="currentColor" strokeWidth={f(1 * strokeScale)} strokeLinejoin="round" />
+    </g>
+  );
 }
 
 /** A symbol as SVG <g> content in a W × Hn box (no <svg> wrapper). */

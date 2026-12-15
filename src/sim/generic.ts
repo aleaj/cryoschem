@@ -4,7 +4,7 @@
  * Only RF ports take part (DC pins and buses are not simulated).
  */
 import { typeOf } from '../library/registry';
-import { effectiveParams, partOf, typePortsOf } from '../model/resolve';
+import { dataPortOrder, effectiveParams, partOf, rfPortsOf } from '../model/resolve';
 import type { Instance, Setup } from '../model/types';
 import { type Complex, cplx } from './complex';
 import { loadFile } from './models';
@@ -246,6 +246,9 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
         at: () => { const m = matrix(rfPorts.length); m[a][b] = cplx(T0); m[b][a] = cplx(T0); return m; },
       };
     }
+    case 'rfthermometer':
+      return { ...base, label: `generic: heated 50 Ω load, ${20 * Math.log10(GAMMA0)} dB return loss`,
+        notes: ['load temperature not used by the simulation'], at: () => matrix(rfPorts.length) };
     case 'termination':
       return { ...base, label: `generic: 50 Ω load, ${20 * Math.log10(GAMMA0)} dB return loss`, notes: [], at: () => matrix(rfPorts.length) };
   }
@@ -261,8 +264,7 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
 
 /** Model from Touchstone data: ports mapped by flow (2-port) or type port order; extra RF ports matched loads. */
 function dataModel(inst: Instance, setup: Setup, rfPorts: string[], net: Network, source: 'measured' | 'vendor', what: string): ElementModel {
-  const t = typeOf(inst.type, setup);
-  const order = net.nPorts === 2 && t?.flow ? [...t.flow] : typePortsOf(inst, setup).map((p) => p.id).slice(0, net.nPorts);
+  const order = dataPortOrder(inst, setup, net.nPorts);
   const map = order.map((id) => rfPorts.indexOf(id));
   const f0 = net.freqHz[0], f1 = net.freqHz[net.freqHz.length - 1];
   const notes = [`data ${(f0 / 1e9).toPrecision(3)}–${(f1 / 1e9).toPrecision(3)} GHz; held constant outside`];
@@ -279,10 +281,8 @@ function dataModel(inst: Instance, setup: Setup, rfPorts: string[], net: Network
   };
 }
 
-/** RF port ids of an element (DC pins and buses excluded). */
-export function rfPortsOf(inst: Instance, setup: Setup): string[] {
-  return typePortsOf(inst, setup).filter((p) => !p.kind || p.kind === 'rf').map((p) => p.id);
-}
+/** RF port ids of an element (DC pins and buses excluded); defined in model/resolve.ts. */
+export { rfPortsOf };
 
 /** Best available model of an element, or undefined (not simulated). */
 export function elementModel(inst: Instance, setup: Setup): ElementModel | undefined {

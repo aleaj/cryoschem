@@ -5,6 +5,7 @@ import { exampleSetup } from '../examples/example';
 import { nodeBox, nodeHeight, nodeWidth, portLabelLayout, portPosition } from '../layout/geometry';
 import { validateCustomType } from '../library/registry';
 import { insertDcLooms } from '../library/templates';
+import { renderSetupSvg } from '../render/exportSvg';
 import { SymbolGlyph, SymbolSvg } from '../symbols/Symbol';
 import { diffSetups } from './diff';
 import { portKind, portsOf, summary, typePortsOf, wireStyle } from './resolve';
@@ -221,6 +222,39 @@ describe('symbols', () => {
       expect(a.length, symbol).toBeGreaterThan(0);
       expect(b, symbol).toEqual(a.map((w) => w * 2));
     }
+  });
+
+  it('directional coupler: mirror-symmetric top ↔ bottom (in/out at 0.7, iso/cpl on the left at 0.3/0.7), each port with a lead', () => {
+    const c = inst('c', 'coupler'), s = withComps(c);
+    const at = (p: string) => portPosition(c, p, s)!;
+    expect([at('out').side, at('in').side, at('iso').side, at('cpl').side]).toEqual(['top', 'bottom', 'left', 'left']);
+    expect(at('out').x).toBe(at('in').x);
+    expect(at('iso').x).toBe(at('cpl').x);
+    expect(at('iso').y - c.position.y + (at('cpl').y - c.position.y)).toBeCloseTo(44, 9); // iso next to out, cpl next to in
+    expect(at('iso').y).toBeLessThan(at('cpl').y);
+    const out = html(createElement(SymbolSvg, { symbol: 'coupler', size: 44, ports: portsOf(c, s) }));
+    expect(out).toContain('x1="30.8" y1="0" x2="30.8" y2="44"'); // main line straight through
+    const d = /<path d="(M0 13\.2 [^"]*)"/.exec(out)?.[1] ?? '';
+    expect(d.endsWith('H0')).toBe(true); // coupled line: a U from iso (left, top) to cpl (left, bottom)
+    // symmetric: the points of the coupled line (M, V, H, Q), mirrored to (x, 44 − y), are the same set
+    const pts: string[] = [];
+    let x = 0, y = 0;
+    for (const [, cmd, args] of d.matchAll(/([MVHQ])([^MVHQ]*)/g)) {
+      const n = args.trim().split(/\s+/).map(Number);
+      if (cmd === 'V') y = n[0]; else if (cmd === 'H') x = n[0]; else { if (cmd === 'Q') pts.push(`${n[0]},${n[1]}`); [x, y] = n.slice(-2); }
+      pts.push(`${x},${y}`);
+    }
+    const mirrored = pts.map((p) => { const [px, py] = p.split(',').map(Number); return `${px},${Math.round((44 - py) * 100) / 100}`; });
+    expect(new Set(mirrored)).toEqual(new Set(pts));
+    expect(pts.length).toBe(8); // M H Q(2) V Q(2) H: the whole U, not a fragment
+  });
+
+  it('export: element text starts past the port names on its side (rotated coupler: in on the right)', () => {
+    const c = inst('c', 'coupler', { rotation: 90, flip: true, position: { x: 400, y: 900 } });
+    const svg = renderSetupSvg({ ...withComps(), components: [c], connections: [] }, { preset: 'detailed' }).svg;
+    const x = (re: RegExp) => Number(re.exec(svg)?.[1]);
+    const xIn = x(/<text x="([\d.]+)"[^>]*>in<\/text>/), xDb = x(/<text x="([\d.]+)"[^>]*>−20 dB<\/text>/);
+    expect(xDb - xIn).toBeGreaterThan(10); // the name "in" (~8 wide at this size) plus a gap
   });
 
   it('device is drawn at the box size with a lead to every port; SymbolSvg sets the viewBox to W × H', () => {

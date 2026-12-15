@@ -8,13 +8,16 @@ import { baseSize, placedPorts, ROTATIONS, rotationOf, SCALE_MAX, SCALE_MIN, sca
 import { effectiveParams, isWired, newId, orphanedConnections, partOf, portsOf, typePortsOf } from '../model/resolve';
 import type { CablePart, Connection, Instance, ParamValue, Part, PortDef, Setup } from '../model/types';
 import { dataSources } from '../sim/models';
-import { portsFromFilename } from '../sim/touchstone';
 import { SymbolSvg } from '../symbols/Symbol';
+import { DropZone } from './DropZone';
+import { dropFiles, pickFiles, TOUCHSTONE_ACCEPT } from './fileDrop';
+import type { AttachTarget } from '../model/attachments';
 import { SParamPlot } from './SParamPlot';
 import { AttachmentList } from './Attachments';
 import { CategoryColorPicker } from './CategoryColorPicker';
 import { TagChip, TagsPanel } from './Tags';
 import { tagsOf } from '../model/tags';
+import { setPortTerminated, terminationBlocker } from '../model/terminations';
 import { elementAttachments, fileUsed } from '../model/attachments';
 import { CABLE_PRESETS, presetById } from '../library/cables';
 import { CABLE_MODELS, cableLossDbPerM, cableModelOf } from '../sim/cables';
@@ -99,29 +102,6 @@ export const CategoryTag = ({ setup, category }: { setup: Setup; category: strin
   return <span className="cattag" title={c ? `Category "${category}" (${c})` : `Category "${category}" (no colour)`}>
     <span className={`chip${c ? '' : ' none'}`} style={c ? { background: c } : undefined} />{category}</span>;
 };
-
-function readTextFile(accept: string): Promise<{ name: string; text: string } | undefined> {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = accept;
-    input.onchange = async () => {
-      const f = input.files?.[0];
-      resolve(f ? { name: f.name, text: await f.text() } : undefined);
-    };
-    input.click();
-  });
-}
-
-/** Store a Touchstone file in setup.files under a unique name. */
-async function attachTouchstone(update: Props['update'], prefix: string): Promise<string | undefined> {
-  const f = await readTextFile('.s1p,.s2p,.s3p,.s4p,.s5p,.s6p,.s7p,.s8p,.snp');
-  if (!f) return undefined;
-  if (!portsFromFilename(f.name)) { alert('Expected a Touchstone file named *.sNp'); return undefined; }
-  const key = `${prefix}/${f.name}`;
-  update((s) => ({ ...s, files: { ...s.files, [key]: f.text } }));
-  return key;
-}
 
 function dropFileIfUnused(s: Setup, key?: string): Setup {
   if (!key || fileUsed(s, key)) return s;
@@ -222,6 +202,8 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
   };
   const sources = dataSources(inst, setup);
   const twoPort = type?.flow !== undefined;
+  /** Files dropped on (or picked in) a section: PDFs and Touchstone data both go to `to` (fileDrop.ts). */
+  const filesTo = (to: AttachTarget) => (files: File[]) => dropFiles({ setup, update, instId: inst.id, files, pdfTo: to, touchstoneTo: to });
 
   return (
     <div className="inspector">
@@ -277,6 +259,8 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
 
       {part && (
         <Section title="Part (catalogue)" right={part.datasheetUrl ? <a href={part.datasheetUrl} target="_blank" rel="noreferrer">datasheet ↗</a> : undefined}>
+          <DropZone onFiles={filesTo({ kind: 'part', id: part.id })}
+            title="Drop a datasheet PDF (attached to the part) or a vendor Touchstone file (.s2p …, the part's S-parameters) here">{(run) => <>
           <div className="row2">
             <Field label="Manufacturer"><input value={part.manufacturer ?? ''} onChange={(e) => patchPart({ manufacturer: e.target.value || undefined })} /></Field>
             <Field label="Model"><input value={part.model} onChange={(e) => patchPart({ model: e.target.value })} /></Field>
@@ -285,7 +269,7 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
           <Field label="Vendor / datasheet S-parameters">
             <div className="row">
               <span className="filename">{part.touchstone ?? 'none'}</span>
-              <button onClick={async () => { const k = await attachTouchstone(update, `parts/${part.id}`); if (k) patchPart({ touchstone: k }); }}>Attach .sNp</button>
+              <button onClick={async () => run(await pickFiles(TOUCHSTONE_ACCEPT, false))} title="Or drop a .sNp file on this section">Attach .sNp</button>
               {part.touchstone && <button onClick={() => update((s) => dropFileIfUnused({ ...s, parts: s.parts.map((x) => x.id === part.id ? { ...x, touchstone: undefined } : x) }, part.touchstone))}>✕</button>}
             </div>
           </Field>
@@ -304,7 +288,9 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
             </div>
           )}
           <Field label="Part notes"><textarea rows={2} value={part.notes ?? ''} onChange={(e) => patchPart({ notes: e.target.value || undefined })} /></Field>
-          <div className="muted small">Used by {setup.components.filter((c) => c.part === part.id).length} element(s) in this setup.</div>
+          <div className="muted small">Used by {setup.components.filter((c) => c.part === part.id).length} element(s) in this setup.
+            Drop a datasheet PDF or a vendor Touchstone file (.s2p …) on this section to attach it to the part.</div>
+          </>}</DropZone>
         </Section>
       )}
 
@@ -346,9 +332,11 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
       <PortNames setup={setup} inst={inst} update={update} />
 
       <Section title="S-parameters">
+        <DropZone onFiles={filesTo({ kind: 'unit', id: inst.id })}
+          title="Drop a measured Touchstone file (.s2p …) of this unit here (a PDF dropped here is attached to this unit)">{(run) => <>
         <div className="row">
           <span className="filename">{inst.measured?.file ? `measured: ${inst.measured.file.split('/').pop()}` : 'no measurement of this unit'}</span>
-          <button onClick={async () => { const k = await attachTouchstone(update, `measured/${inst.id}`); if (k) patch({ measured: { ...(inst.measured ?? {}), file: k } }); }}>Attach measured .sNp</button>
+          <button onClick={async () => run(await pickFiles(TOUCHSTONE_ACCEPT, false))} title="Or drop a .sNp file on this section or on the element">Attach measured .sNp</button>
           {inst.measured && <button onClick={() => update((s) => dropFileIfUnused({ ...s, components: s.components.map((c) => c.id === inst.id ? { ...c, measured: undefined } : c) }, inst.measured?.file))}>✕</button>}
         </div>
         {inst.measured && (
@@ -364,6 +352,8 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
             ? <SParamPlot key={inst.id + ok.map((s) => s.label).join()} traces={ok.map((s) => ({ label: s.label, dashed: s.dashed, net: s.result as never }))} />
             : <div className="muted small">No data. Attach a measured Touchstone file, or a vendor file on the part.</div>;
         })()}
+        <div className="muted small">Drop a measured .sNp file here or on the element; vendor data go on the part (Part section). S-parameters are read only from Touchstone files, never from PDFs.</div>
+        </>}</DropZone>
       </Section>
 
       <Section title="Connections">
@@ -471,7 +461,20 @@ function PortNames({ setup, inst, update }: Pick<Props, 'setup' | 'update'> & { 
     }),
   }));
   const toggleHidden = (id: string, hide: boolean) => { const n = new Set(hidden); if (hide) n.add(id); else n.delete(id); setHidden(n); };
-  const unwired = ports.filter((p) => !isWired(inst, p.id, setup)).map((p) => p.id);
+  // Instance.terminatedPorts: a 50 Ω termination mounted on the port (RF ports without a wire; always shown).
+  const terminated = new Set(inst.terminatedPorts ?? []);
+  const setTerminated = (id: string, on: boolean) => update((s) => {
+    const t = setPortTerminated(s, inst.id, id, on);
+    // A terminated port is drawn: drop it from the hidden ports.
+    return !on || t === s ? t : { ...t, components: t.components.map((c) => {
+      if (c.id !== inst.id || !c.hiddenPorts?.includes(id)) return c;
+      const { hiddenPorts: h, ...rest } = c;
+      const list = h!.filter((x) => x !== id);
+      return list.length ? { ...rest, hiddenPorts: list } : rest;
+    }) };
+  });
+  const anyRf = ports.some((p) => !p.kind || p.kind === 'rf');
+  const unwired = ports.filter((p) => !isWired(inst, p.id, setup) && !terminated.has(p.id)).map((p) => p.id);
   return (
     <Section title={`Ports (${ports.length}${hidden.size ? `, ${hidden.size} hidden` : ''})`}>
       <div className="hint">
@@ -479,28 +482,38 @@ function PortNames({ setup, inst, update }: Pick<Props, 'setup' | 'update'> & { 
         <button onClick={() => setHidden(new Set())} disabled={!hidden.size}>Show all</button>
       </div>
       <table className="tbl ports-tbl">
-        <thead><tr><th title="Drawn (untick to hide an unused port)">Shown</th><th>Port</th><th>Side</th><th>Name on this unit</th></tr></thead>
+        <thead><tr><th title="Drawn (untick to hide an unused port)">Shown</th><th>Port</th><th>Side</th><th>Name on this unit</th>{anyRf && <th title="A 50 Ω termination mounted directly on the port (no separate element and wire)">50 Ω</th>}</tr></thead>
         <tbody>
           {ports.map((p) => {
             const side = drawnSide.get(p.id) ?? (inst.flip ? FLIP_SIDE[p.side] : p.side);
             const v = inst.portLabels?.[p.id] ?? '';
             const wired = isWired(inst, p.id, setup);
+            const term = terminated.has(p.id), blocker = terminationBlocker(inst, p.id, setup);
+            const shownFixed = wired || term;
             return (
               <tr key={p.id}>
-                <td><input type="checkbox" checked={wired || !hidden.has(p.id)} disabled={wired}
-                  title={wired ? 'Has a wire: always shown' : 'Show this port'} aria-label={`Show port ${p.id}`}
+                <td><input type="checkbox" checked={shownFixed || !hidden.has(p.id)} disabled={shownFixed}
+                  title={wired ? 'Has a wire: always shown' : term ? 'Has a 50 Ω termination: always shown' : 'Show this port'} aria-label={`Show port ${p.id}`}
                   onChange={(e) => toggleHidden(p.id, !e.target.checked)} /></td>
                 <td><span className="pname">{p.id}</span></td>
                 <td className="small">{SIDE_SHORT[side]}{p.kind && p.kind !== 'rf' ? <span className="muted"> · {p.kind === 'dc-bus' ? 'loom' : p.kind === 'dc-pin' ? 'pin' : 'pair'}</span> : null}</td>
                 <td><input value={v} placeholder={p.label ?? p.id} aria-label={`Name of port ${p.id}`}
                   onChange={(e) => setName(p.id, e.target.value)}
                   onBlur={(e) => { if (e.target.value !== e.target.value.trim()) setName(p.id, e.target.value.trim()); }} /></td>
+                {anyRf && (
+                  <td>{(!p.kind || p.kind === 'rf') && (
+                    <input type="checkbox" checked={term} disabled={!term && !!blocker} aria-label={`50 Ω termination on port ${p.id}`}
+                      title={term ? (blocker ? `Listed as terminated, but the port ${blocker}: untick to remove` : 'Terminated with 50 Ω: untick to remove')
+                        : blocker ? `Cannot terminate: the port ${blocker}` : 'Terminate this port with 50 Ω (drawn at the port; no separate element)'}
+                      onChange={(e) => setTerminated(p.id, e.target.checked)} />
+                  )}</td>
+                )}
               </tr>
             );
           })}
         </tbody>
       </table>
-      <div className="hint">Names are for display only; wires stay attached to the port ids. Hidden ports are not drawn; a port with a wire is always shown.</div>
+      <div className="hint">Names are for display only; wires stay attached to the port ids. Hidden ports are not drawn; a port with a wire is always shown.{anyRf ? ' 50 Ω: a termination mounted on the port (a hardware change; the simulation loads the port like a 50 Ω termination). A port with a wire cannot be terminated.' : ''}</div>
     </Section>
   );
 }

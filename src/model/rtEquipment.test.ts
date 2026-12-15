@@ -202,8 +202,42 @@ describe('RT symbols', () => {
   });
 });
 
-describe('thermometer (temperature calibration)', () => {
-  it('has two DC pin terminals on top and blank parameters', async () => {
+describe('thermometers', () => {
+  it('heated load (rfthermometer): one RF port on top, a matched load in the simulation, same blank parameters', async () => {
+    const { TYPE_BY_ID } = await import('../library/componentTypes');
+    const { elementModel } = await import('../sim/generic');
+    const t = TYPE_BY_ID.rfthermometer, dc = TYPE_BY_ID.thermometer;
+    expect(t.category).toBe('Thermometry');
+    expect(t.ports({}).map((p) => [p.id, p.side, p.kind ?? 'rf'])).toEqual([['p', 'top', 'rf']]);
+    expect(t.sim).toEqual({ kind: 'termination' });
+    expect(t.params).toEqual(dc.params);
+    const c = inst('th', 'rfthermometer', { stage: 'MXC' }), s = withComps(c);
+    const m = elementModel(c, s)!;
+    expect(m.label).toMatch(/heated 50 Ω load/);
+    // drawn: one lead from the port (top, x = 0.6 × 44), nothing at the bottom edge
+    const svg = renderToStaticMarkup(createElement(SymbolSvg, { symbol: t.symbol, ports: t.ports({}) }));
+    expect(svg).toContain('x1="26.4" y1="0"');
+    expect(svg).not.toContain('y2="44"');
+  });
+
+
+  it('a 1.0 file with a DC thermometer wired to breakout pins loads unchanged (the id "thermometer" is still the DC sensor)', async () => {
+    const { orphanedConnections } = await import('./resolve');
+    const { parseSetup, serializeSetup } = await import('./serialize');
+    const s: Setup = {
+      ...withComps(inst('bo', 'dcbreakout', { stage: 'MXC', params: { pairs: 2 } }), inst('th', 'thermometer', { stage: 'MXC', params: { sensor: 'RuOx' } })),
+      connections: [
+        { id: 'wa', from: { component: 'bo', port: 'pin1' }, to: { component: 'th', port: 'a' } },
+        { id: 'wb', from: { component: 'bo', port: 'pin2' }, to: { component: 'th', port: 'b' } },
+      ],
+    };
+    const text = serializeSetup(s);
+    const back = parseSetup(text);
+    expect(serializeSetup(back)).toBe(text);
+    expect(orphanedConnections(back)).toEqual([]);
+  });
+
+  it('resistance thermometer (DC sensor): two DC pin terminals on top and blank parameters', async () => {
     const { TYPE_BY_ID } = await import('../library/componentTypes');
     const t = TYPE_BY_ID.thermometer;
     expect(t.category).toBe('Thermometry');

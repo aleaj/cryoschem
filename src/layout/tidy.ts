@@ -21,9 +21,11 @@
  *      element below it. Every other element starts a free unit (e.g. an instrument feeding several lines, a sample
  *      fed by two switches); several outputs of one element into one row form one free unit
  *      ordered like the host's ports (fan-out without crossings)
- *   4. stubs: beside their host in the row above it (or in a new row there), on the host port's side, clear
- *      of the wires into the host's other top ports; the slot (side / new row) with the fewest collisions and
- *      crossings wins (tried per stub)
+ *   4. stubs: beside their host, on the host port's side. On a top port: in the row above the host (or in a new
+ *      row there), clear of the wires into the host's other top ports. On a side port (e.g. a load on a coupler's
+ *      iso port, left): in the host's row, or in the row above it (or a new row there) where the host's row is
+ *      needed by the wires into the host's other ports on that side (the coupler's cpl port). The slot with the
+ *      fewest collisions and crossings wins (tried per stub; ties go to the first slot listed)
  *   5. x: per unit and global row, the occupied interval (boxes, element labels with per-element width, port
  *      names, line names, the unit's own vertical wires and the vertical runs of wires leaving it); units are
  *      packed left → right (lines in line order, at least colPitch apart; free units inserted at the
@@ -37,7 +39,7 @@
  */
 import { portsOf, stageTop } from '../model/resolve';
 import type { Connection, Instance, PortDef, Setup, Stage } from '../model/types';
-import { NODE_H, nodeHeight, nodeWidth, portPosition, smoothstepRoute, wiresThroughNodes, type Pt } from './geometry';
+import { NODE_H, nodeHeight, nodeWidth, portPosition, smoothstepRoute, terminationRects, wiresThroughNodes, type Pt } from './geometry';
 import { editorLabelHeight, editorLabelRoom, outsidePortLabelRects, rightPortTextWidth } from './labelBoxes';
 import { wireConflicts } from './layoutMetrics';
 
@@ -167,8 +169,11 @@ function sameLayout(a: Setup, b: Setup): boolean {
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const per = (v: PerElement, inst: Instance, setup: Setup) => (typeof v === 'function' ? v(inst, setup) : v);
 const round1 = (v: number) => Math.round(v * 10) / 10;
-/** Stub slots: 0 row above host, port side · 1 row above, other side · 2/3 a new row above the host, same sides. */
-const STUB_ATTEMPTS = 4;
+/**
+ * Stub slots. On a top port: 0 row above the host, port side · 1 row above, other side · 2/3 a new row above the
+ * host, same sides. On a side port (always on that side): 0 the host's row · 1 the row above · 2 a new row above.
+ */
+const stubAttempts = (s: Stub) => (s.kind === 'top' ? 4 : 3);
 
 /**
  * One pass: choose the line order (fewest crossings), then each stub's slot (fewest collisions, then crossings),
@@ -201,10 +206,10 @@ function tidyPass(setup: Setup, o: TidyOptions, S: Static): Setup {
     }
     plan.lineOrder = order;
   }
-  const stubIds = [...base.stubs.keys()].filter((id) => base.stubs.get(id)!.kind === 'top').sort(cmp);
+  const stubIds = [...base.stubs.keys()].sort(cmp);
   for (const id of stubIds) {
     let bestA = 0, bestScore = Infinity;
-    for (let a = 0; a < STUB_ATTEMPTS; a++) {
+    for (let a = 0; a < stubAttempts(base.stubs.get(id)!); a++) {
       plan.stubAttempt.set(id, a);
       const score = stubScore(layoutOnce(setup, o, plan, S).result, id, o);
       if (score < bestScore - 1e-9) { bestScore = score; bestA = a; }
@@ -302,7 +307,9 @@ function prepare(setup: Setup, o: TidyOptions): Static {
   const labelH = new Map(comps.map((c) => [c.id, Math.max(0, per(o.labelHeight, c, setup))]));
   const rText = new Map(comps.map((c) => [c.id, rightPortTextWidth(c, setup)]));
   const portLbl = new Map(comps.map((c) => {
-    const rs = outsidePortLabelRects({ ...c, position: { x: 0, y: 0 } }, setup);
+    // Horizontal extent of the port names written outside, and of the 50 Ω termination glyphs on ports.
+    const at0 = { ...c, position: { x: 0, y: 0 } };
+    const rs = [...outsidePortLabelRects(at0, setup), ...terminationRects(at0, setup)];
     return [c.id, rs.length ? [Math.min(...rs.map((r) => r.x0)), Math.max(...rs.map((r) => r.x1))] as [number, number] : undefined];
   }));
   const nameW = new Map(comps.map((c) => [c.id, c.type === 'terminal' && c.label ? Math.max(0, per(o.lineNameWidth, c, setup)) : 0]));
@@ -448,15 +455,17 @@ function layoutOnce(setup: Setup, o: TidyOptions, plan: Plan, S: Static): Layout
     const compact = new Map(used.map((r, i) => [r, i]));
     for (const [id, r] of row) rowOf.set(id, compact.get(r)!);
     let n = used.length;
-    // Stubs on a top port: the row above the host, or a new row inserted right above it (everything from the
-    // host's row down moves one row; stubs placed before move with their hosts). Side stubs: the host's row.
+    // Stubs (slots: see stubAttempts): the host's row (side stubs only), the row above the host, or a new row
+    // inserted right above it (everything from the host's row down moves one row; stubs placed before move with
+    // their hosts).
     const here = [...stubs.keys()].filter((id) => byId.get(id)!.stage === st.id).sort(cmp);
     const placed: string[] = [];
     for (const id of here) {
       const s = stubs.get(id)!, rh = rowOf.get(s.host)!;
-      if (s.kind !== 'top') { rowOf.set(id, rh); placed.push(id); continue; }
       const a = plan.stubAttempt.get(id) ?? 0;
-      if (rh >= 1 && a < 2) rowOf.set(id, rh - 1);
+      const slot = s.kind === 'top' ? (a < 2 ? 'above' : 'new') : a === 0 ? 'host' : a === 1 ? 'above' : 'new';
+      if (slot === 'host') rowOf.set(id, rh);
+      else if (rh >= 1 && slot === 'above') rowOf.set(id, rh - 1);
       else {
         const moves = (m: string) => rowOf.get(stubs.has(m) ? stubs.get(m)!.host : m)! >= rh;
         for (const m of [...ms.map((c) => c.id), ...placed].filter(moves)) rowOf.set(m, rowOf.get(m)! + 1);
@@ -647,10 +656,19 @@ function layoutOnce(setup: Setup, o: TidyOptions, plan: Plan, S: Static): Layout
       const e = u.ext.get(row);
       if (stubLeft(id)) x = snapDown(Math.min(hostPortX, ...tops, e ? e[0] - o.gap + o.stubGap : Infinity) - o.stubGap - W(id));
       else x = snapUp(Math.max(hostPortX, ...tops, e ? e[1] + o.gap - o.stubGap : -Infinity) + o.stubGap);
-    } else if (s.kind === 'left') {
-      x = snapDown(hx + Math.min(0, portLbl.get(s.host)?.[0] ?? 0) - o.sideGap - W(id) - rText.get(id)! - room.get(id)!);
     } else {
-      x = snapUp(hx + W(s.host) + rText.get(s.host)! + room.get(s.host)! + o.gap);
+      // beside the host's side; in another row than the host's also clear of the unit's content there, with the
+      // row's interval reaching to the host's side (the stub's wire runs up beside the host)
+      const other = row !== gr(s.host), e = other ? u.ext.get(row) : undefined;
+      if (s.kind === 'left') {
+        x = snapDown(Math.min(hx + Math.min(0, portLbl.get(s.host)?.[0] ?? 0) - o.sideGap, e ? e[0] - o.gap : Infinity)
+          - W(id) - rText.get(id)! - room.get(id)!);
+        if (other) addExt(u, row, x, hx);
+      } else {
+        const r0 = hx + W(s.host) + rText.get(s.host)! + room.get(s.host)!;
+        x = snapUp(Math.max(r0 + o.gap, e ? e[1] + o.gap : -Infinity));
+        if (other) addExt(u, row, r0, x);
+      }
     }
     u.rel.set(id, x);
     unitOf.set(id, u);

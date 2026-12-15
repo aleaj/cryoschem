@@ -25,6 +25,9 @@
         "y": 998
       },
       "stage": "MXC",
+      "terminatedPorts": [
+        "iso"
+      ],
       "type": "coupler"
     },
     {
@@ -33,10 +36,13 @@
         "couplingDb": 20
       },
       "position": {
-        "x": 778,
+        "x": 869.2,
         "y": 1028
       },
       "stage": "MXC",
+      "terminatedPorts": [
+        "iso"
+      ],
       "type": "coupler"
     },
     {
@@ -555,7 +561,7 @@
         "ports": 1
       },
       "position": {
-        "x": 778,
+        "x": 878,
         "y": 1238
       },
       "stage": "MXC",
@@ -599,24 +605,6 @@
       },
       "stage": "MXC",
       "type": "switch"
-    },
-    {
-      "id": "term1",
-      "position": {
-        "x": 448,
-        "y": 888
-      },
-      "stage": "MXC",
-      "type": "termination"
-    },
-    {
-      "id": "term2",
-      "position": {
-        "x": 718,
-        "y": 908
-      },
-      "stage": "MXC",
-      "type": "termination"
     }
   ],
   "connections": [
@@ -656,17 +644,6 @@
     {
       "from": {
         "component": "cpl1",
-        "port": "iso"
-      },
-      "id": "w-cpl1.iso-term1.p",
-      "to": {
-        "component": "term1",
-        "port": "p"
-      }
-    },
-    {
-      "from": {
-        "component": "cpl1",
         "port": "out"
       },
       "id": "w-cpl1.out-out3-iso2.1",
@@ -684,17 +661,6 @@
       "to": {
         "component": "sample",
         "port": "1"
-      }
-    },
-    {
-      "from": {
-        "component": "cpl2",
-        "port": "iso"
-      },
-      "id": "w-cpl2.iso-term2.p",
-      "to": {
-        "component": "term2",
-        "port": "p"
       }
     },
     {

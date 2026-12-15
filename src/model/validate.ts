@@ -66,7 +66,20 @@ export function validateSetup(s: Setup): Problem[] {
     for (const tg of c.tags ?? []) if (!tagIds.has(tg)) err(at, `unknown tag "${tg}"`);
     for (const h of c.hiddenPorts ?? []) if (!portIds.get(c.id)!.has(h)) warn(at, `hiddenPorts: no port "${h}"`);
     for (const k of Object.keys(c.portLabels ?? {})) if (!portIds.get(c.id)!.has(k)) warn(at, `portLabels: no port "${k}"`);
+    if (c.terminatedPorts !== undefined && !Array.isArray(c.terminatedPorts)) err(at, 'terminatedPorts must be an array of port ids');
+    else {
+      const seen = new Set<string>();
+      for (const p of c.terminatedPorts ?? []) {
+        if (seen.has(p)) warn(at, `terminatedPorts: port "${p}" listed twice`);
+        seen.add(p);
+        const d = typePortsOf(c, s).find((x) => x.id === p);
+        if (!d) warn(at, `terminatedPorts: no port "${p}"`);
+        else if (d.kind && d.kind !== 'rf') err(at, `terminatedPorts: port "${p}" is not an RF port (a 50 Ω termination needs one)`);
+      }
+    }
   }
+  // A port with a 50 Ω termination takes no wire (checked below, per wire end).
+  const terminated = new Set(components.flatMap((c) => (Array.isArray(c.terminatedPorts) ? c.terminatedPorts.map((p) => `${c.id}.${p}`) : [])));
 
   const used = new Map<string, string>();
   const pairs = new Set<string>();
@@ -88,6 +101,7 @@ export function validateSetup(s: Setup): Problem[] {
     for (const e of [a, b]) {
       if (used.has(e)) warn(at, `port ${e} already has wire ${used.get(e)}`);
       else used.set(e, w.id);
+      if (terminated.has(e)) err(at, `port ${e} has a 50 Ω termination (terminatedPorts) and a wire: remove one of them`);
     }
     if (w.cable?.part && !cableIds.has(w.cable.part)) err(at, `unknown cable "${w.cable.part}"`);
     for (const tg of w.tags ?? []) if (!tagIds.has(tg)) err(at, `unknown tag "${tg}"`);

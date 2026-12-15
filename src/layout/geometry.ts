@@ -7,6 +7,7 @@
  */
 import { getSmoothStepPath, type Position } from '@xyflow/system';
 import { portsOf } from '../model/resolve';
+import { terminatedPortIds } from '../model/terminations';
 import { typeOf } from '../library/registry';
 import type { Connection, Instance, PortDef, Setup } from '../model/types';
 import { routeWires } from './route';
@@ -240,6 +241,62 @@ export function portPosition(
   }
 }
 
+// ── 50 Ω terminations on ports (Instance.terminatedPorts) ─────────────────
+
+/**
+ * Termination glyph drawn at a terminated port, pointing outward from the box (canvas units at scale 1): a lead of
+ * `lead`, then a filled cap `cap` long and 2 · `half` wide (the `termination` symbol in small). Scaled with the element.
+ * Canvas (editor/nodes.tsx) and exporter (render/exportSvg.tsx) both draw it from terminationGlyphs with
+ * symbols/Symbol.tsx TerminationMark; the router and the label placement treat it as part of the element.
+ */
+export const TERM_GLYPH = { lead: 3.5, cap: 8, half: 3 } as const;
+
+/** A termination glyph: the port centre (x, y) relative to the placed box's top-left, the side it points out of, scale k. */
+export interface TerminationGlyph { port: string; side: PortDef['side']; x: number; y: number; k: number }
+
+/** Length of a termination glyph outward from its port, at scale k. */
+export const termLength = (k = 1) => (TERM_GLYPH.lead + TERM_GLYPH.cap) * k;
+
+/** Termination glyphs of an instance (ports with a termination in effect, model/terminations.ts), placed frame. */
+export function terminationGlyphs(inst: Instance, setup: Setup): TerminationGlyph[] {
+  const on = terminatedPortIds(inst, setup);
+  if (!on.size) return [];
+  const { ports, width: w, height: h } = placedPorts(inst, setup);
+  const k = scaleOf(inst);
+  return ports.filter((p) => on.has(p.id)).map((p) => {
+    const o = p.offset ?? 0.5;
+    const x = p.side === 'left' ? 0 : p.side === 'right' ? w : o * w;
+    const y = p.side === 'top' ? 0 : p.side === 'bottom' ? h : o * h;
+    return { port: p.id, side: p.side, x, y, k };
+  });
+}
+
+/**
+ * Rectangle covered by a glyph, relative to the same origin as the glyph's (x, y); `beyond` extends it outward past
+ * the tip (e.g. over the port name written there, see portLabelLayout).
+ */
+export function terminationRect(g: TerminationGlyph, beyond = 0): { x0: number; y0: number; x1: number; y1: number } {
+  const len = termLength(g.k) + beyond, hw = TERM_GLYPH.half * g.k;
+  switch (g.side) {
+    case 'top': return { x0: g.x - hw, x1: g.x + hw, y0: g.y - len, y1: g.y };
+    case 'bottom': return { x0: g.x - hw, x1: g.x + hw, y0: g.y, y1: g.y + len };
+    case 'left': return { x0: g.x - len, x1: g.x, y0: g.y - hw, y1: g.y + hw };
+    case 'right': return { x0: g.x, x1: g.x + len, y0: g.y - hw, y1: g.y + hw };
+  }
+}
+
+/** Rectangles of the instance's termination glyphs, absolute canvas coordinates (`beyond`: see terminationRect). */
+export function terminationRects(inst: Instance, setup: Setup, beyond = 0): { x0: number; y0: number; x1: number; y1: number }[] {
+  return terminationGlyphs(inst, setup).map((g) => {
+    const r = terminationRect(g, beyond);
+    return { x0: r.x0 + inst.position.x, x1: r.x1 + inst.position.x, y0: r.y0 + inst.position.y, y1: r.y1 + inst.position.y };
+  });
+}
+
+/** How far termination glyphs reach beyond the placed box on one side (0 when there are none). */
+export const terminationReach = (glyphs: TerminationGlyph[], side: PortDef['side']) =>
+  Math.max(0, ...glyphs.filter((g) => g.side === side).map((g) => termLength(g.k)));
+
 // ── port names ────────────────────────────────────────────────────────────
 
 /** Font size (canvas units) of port names. */
@@ -297,13 +354,16 @@ export function portLabelLayout(inst: Instance, setup: Setup): PortLabelPlacemen
     const s = sideOf(p), o = p.offset ?? 0.5;
     return s === 'top' || s === 'bottom' ? o * W : o * H;
   };
-  // Distance to the nearest port on the same side (both directions, and towards the right / below only).
+  // Distance to the nearest port on the same side (both directions, towards the right / below, and towards the
+  // left / above), and the port that follows (right / below).
   const gaps = (p: PortDef) => {
     const a = along(p);
-    const others = ports.filter((q) => q !== p && sideOf(q) === sideOf(p)).map(along);
-    const near = Math.min(Infinity, ...others.map((b) => Math.abs(b - a)));
-    const after = Math.min(Infinity, ...others.filter((b) => b > a + 1e-9).map((b) => b - a));
-    return { near, after };
+    const others = ports.filter((q) => q !== p && sideOf(q) === sideOf(p));
+    const near = Math.min(Infinity, ...others.map((q) => Math.abs(along(q) - a)));
+    const after = Math.min(Infinity, ...others.filter((q) => along(q) > a + 1e-9).map((q) => along(q) - a));
+    const before = Math.min(Infinity, ...others.filter((q) => along(q) < a - 1e-9).map((q) => a - along(q)));
+    const next = others.find((q) => Math.abs(along(q) - a - after) < 1e-9);
+    return { near, after, before, next };
   };
   const FS = PORT_LABEL_FONT;
   const PAD_END = 19.5 * k;                  // inside: just past the bond pad (see the device symbol), scaled with it
@@ -334,6 +394,8 @@ export function portLabelLayout(inst: Instance, setup: Setup): PortLabelPlacemen
     return along_(s) > Math.min(...ps.map(room));
   };
   const rot = { top: rotated('top'), bottom: rotated('bottom') };
+  // A name written outside at a terminated port goes past the termination glyph (below).
+  const terminated = terminatedPortIds(inst, setup);
   const out: PortLabelPlacement[] = [];
   for (const p of shown) {
     const side = sideOf(p);
@@ -354,16 +416,41 @@ export function portLabelLayout(inst: Instance, setup: Setup): PortLabelPlacemen
           else put(a, H - PAD_END, 'start', -90, along_('bottom'));
           break;
       }
+    } else if (terminated.has(p.id)) {
+      // Terminated port (no wire): the name goes past the tip of the termination glyph, on the port's axis; across
+      // a top / bottom side it may be as wide as the gap to the nearest port on that side allows (centred).
+      const tip = termLength(k) + 2;
+      const across = Math.min(OUT, 2 * gaps(p).near - 4);
+      switch (side) {
+        case 'left': put(-tip, a, 'end', 0, OUT); break;
+        case 'right': put(W + tip, a, 'start', 0, OUT); break;
+        case 'top':
+          if (!rot.top) put(a, -tip - FS / 2, 'middle', 0, across);
+          else put(a, -tip, 'start', -90, OUT_ROT);
+          break;
+        case 'bottom':
+          if (!rot.bottom) put(a, H + tip + FS / 2, 'middle', 0, across);
+          else put(a, H + tip, 'start', 90, OUT_ROT);
+          break;
+      }
     } else {
+      // A top / bottom name goes right of its lead, or left of it when the next port to the right carries a
+      // termination glyph (the name would run into it) and the left is free (no port within the name's width).
+      const beside = (y: number) => {
+        const { before, next } = gaps(p);
+        const glyphNext = !!next && terminated.has(next.id);
+        if (glyphNext && before - 4 >= Math.min(OUT, estLabelWidth(full(p)))) put(a - 2, y, 'end', 0, Math.min(OUT, before - 4));
+        else put(a + 2, y, 'start', 0, Math.min(OUT, room(p) - (glyphNext ? TERM_GLYPH.half * k : 0)));
+      };
       switch (side) {
         case 'left': put(-2.5, a - 4, 'end', 0, OUT); break;
         case 'right': put(W + 2.5, a - 4, 'start', 0, OUT); break;
         case 'top':
-          if (!rot.top) put(a + 2, -2 - FS / 2, 'start', 0, Math.min(OUT, room(p)));
+          if (!rot.top) beside(-2 - FS / 2);
           else put(a + 2 + FS / 2, -2, 'start', -90, OUT_ROT);
           break;
         case 'bottom':
-          if (!rot.bottom) put(a + 2, H + 2 + FS / 2, 'start', 0, Math.min(OUT, room(p)));
+          if (!rot.bottom) beside(H + 2 + FS / 2);
           else put(a + 2 + FS / 2, H + 2, 'start', 90, OUT_ROT);
           break;
       }

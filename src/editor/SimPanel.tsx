@@ -327,8 +327,8 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
             {warnings.length > 0 && <><h4>Warnings</h4><ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul></>}
             <h4>Assumptions (docs/SIMULATION.md)</h4>
             <ul className="muted">
-              <li>Every element port: −20 dB return loss; every wire (connector pair): 0.1 dB loss. Unconnected ports and unmodelled elements (e.g. RT instruments): loads with −20 dB return loss. Samples: ports open unless joined by "Through connections (simulation)".</li>
-              <li>Generic models: attenuators flat; isolator −20 dB, dual-junction −40 dB reverse; circulator 0 dB / −20 dB; coupler directivity 20 dB; switch −60 dB to other throws; amplifiers −40 dB reverse; low-pass and band-pass ideal: 0 dB in band, −60 dB outside; Eccosorb 0.1 dB (placeholder). Outside a part's band, isolation and gain fall to 0 dB within one octave.</li>
+              <li>Every element port: −20 dB return loss; every wire (connector pair): 0.1 dB loss. Unconnected ports, ports with a 50 Ω termination on them and unmodelled elements (e.g. RT instruments): loads with −20 dB return loss. Samples: ports open unless joined by "Through connections (simulation)".</li>
+              <li>Generic models: attenuators flat; isolator −20 dB, dual-junction −40 dB reverse; circulator 0 dB / −20 dB; coupler directivity 20 dB; switch −60 dB to other throws; amplifiers −40 dB reverse; low-pass and band-pass ideal: 0 dB in band, −60 dB outside; Eccosorb 0.1 dB (placeholder); thermometer on an RF line: ideal thru. Outside a part's band, isolation and gain fall to 0 dB within one octave.</li>
               <li>Cable loss: COAX CO. catalogue 2022 (300 K and 4 K; linear in T between); half of each cable at each end's stage temperature. Phase from the length with v ≈ 0.70 c; wires without a length are 0 length (optional ripple band: random phases).</li>
               <li>Line temperature: elements at their stage temperature, matched (reflections ignored), passive. Measured or vendor data replace the generic model of an element.</li>
             </ul>
