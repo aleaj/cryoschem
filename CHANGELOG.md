@@ -3,7 +3,7 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); the setup file format is versioned
 separately (`cryoschem/setup@1`).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-15
 
 ### Added
 - **50 Ω termination on a port**: tick "50 Ω" next to a port in the inspector (or right-click the port) to put a

@@ -203,7 +203,12 @@ The alternative, the File System Access API, works without a server but only in 
 - Possible export to the `cryowire` spec format (https://cryowire.github.io/spec/), if that project fits.
   Its licence and tooling have not been checked yet.
 
-## v1.1 (planned)
+## v1.1 (released 2026-12-15)
+Installers for Windows, macOS and Linux; symmetric directional coupler; heated load with thermometer; 50 Ω termination
+directly on a port; Touchstone files by drag and drop; Fill from PDF (review dialog); wires never overlap. Details in
+CHANGELOG.md.
+
+## v1.2 (planned)
 - **Dark mode.** A toggle with three settings: light, dark, or follow the system. The choice is stored per browser,
   like the autosave. Starting point and work:
   - The UI colours are already CSS variables in `src/styles.css` (`--ink`, `--bg`, `--panel`, `--line`, `--accent`,
