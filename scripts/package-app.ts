@@ -10,7 +10,7 @@
  * Icons come from scripts/make-icons.ts (run here).
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 
 const ALL = ['windows-x64', 'macos-arm64', 'macos-x64', 'linux-x64', 'linux-arm64'];
@@ -73,8 +73,21 @@ function macos(t: string) {
   copyFileSync('LICENSE', join(stage, 'LICENSE.txt'));
   const dmg = `release/CryoSchem-${t}.dmg`;
   rmSync(dmg, { force: true });
-  run('hdiutil', ['create', '-volname', 'CryoSchem', '-srcfolder', stage, '-ov', '-format', 'UDZO', dmg]);
+  // Explicit size: hdiutil's own estimate from -srcfolder can be too small ("No space left on device", seen with the
+  // larger x64 binary on a CI runner). Content + 30 % + 20 MB; the compressed .dmg is not affected.
+  const mb = Math.ceil((treeBytes(stage) * 1.3) / 2 ** 20) + 20;
+  run('hdiutil', ['create', '-volname', 'CryoSchem', '-srcfolder', stage, '-size', `${mb}m`, '-ov', '-format', 'UDZO', dmg]);
   console.log(`→ ${dmg}`);
+}
+
+/** Total size of the regular files under a folder (symlinks not followed). */
+function treeBytes(dir: string): number {
+  let n = 0;
+  for (const e of readdirSync(dir)) {
+    const p = join(dir, e), st = lstatSync(p);
+    if (st.isDirectory()) n += treeBytes(p); else if (st.isFile()) n += st.size;
+  }
+  return n;
 }
 
 function linux(t: string) {
