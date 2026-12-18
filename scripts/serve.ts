@@ -29,6 +29,8 @@ function newest(dir: string): number {
 function needsBuild(): boolean {
   const out = join(dist, 'index.html');
   if (!existsSync(out)) return true;
+  // `npm run build:single` writes one self-contained dist/index.html (no assets/, no PDF reader): rebuild the normal app.
+  if (!existsSync(join(dist, 'assets'))) return true;
   const built = statSync(out).mtimeMs;
   const inputs = ['index.html', 'package.json', 'vite.config.ts', 'tsconfig.json'].map((f) => join(root, f)).filter(existsSync).map((f) => statSync(f).mtimeMs);
   return Math.max(newest(join(root, 'src')), newest(join(root, 'server')), ...inputs) > built;

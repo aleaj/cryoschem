@@ -93,6 +93,21 @@ export function parseThrough(text: string, ports: string[]): { pairs: [string, s
   return { pairs, errors };
 }
 
+/**
+ * In-band figures of a circulator / isolator from its parameters (positive dB), else the assumed generic values:
+ * insertion loss 0 dB, isolation −ISOLATION_DB per junction, return loss −20·log10(GAMMA0).
+ */
+function nonRecip(p: Record<string, unknown>, junctions: number): { il: number; iso: number; rl: number; notes: string[] } {
+  const il = num(p.insertionLossDb), iso = num(p.isolationDb), rl = num(p.returnLossDb);
+  const notes = [
+    ...(il === undefined ? ['insertion loss not set: 0 dB assumed'] : []),
+    ...(iso === undefined ? [`isolation not set: ${-ISOLATION_DB * junctions} dB assumed`] : []),
+    ...(rl === undefined ? [`return loss not set: ${round1(-20 * Math.log10(GAMMA0))} dB assumed`] : []),
+  ];
+  return { il: Math.max(0, il ?? 0), iso: Math.max(0, iso ?? -ISOLATION_DB * junctions), rl: Math.max(0.01, rl ?? -20 * Math.log10(GAMMA0)), notes };
+}
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
 /** Generic model by component type; undefined when the type has none (or a required parameter is blank). */
 function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementModel | undefined {
   const t = typeOf(inst.type, setup);
@@ -106,15 +121,16 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
   const base = { source: 'generic' as const, ports: rfPorts };
 
   // Flat matched 2-port along flow (or the first two RF ports), reverse = forward unless given.
-  const flat2 = (label: string, fwdDb: (f: number) => number, revDb: (f: number) => number, notes: string[], active = false): ElementModel | undefined => {
+  const flat2 = (label: string, fwdDb: (f: number) => number, revDb: (f: number) => number, notes: string[], active = false, gamma = GAMMA0): ElementModel | undefined => {
     const [a, b] = flow && idx(flow[0]) >= 0 && idx(flow[1]) >= 0 ? [idx(flow[0]), idx(flow[1])] : [0, 1];
     if (rfPorts.length < 2) return undefined;
     return {
       ...base, label: `generic: ${label}`, notes, active,
       at: (f) => {
-        const m = matrix(rfPorts.length);
-        m[b][a] = cplx(db(fwdDb(f)) * (active ? 1 : T0));
-        m[a][b] = cplx(db(revDb(f)) * (active ? 1 : T0));
+        const m = matrix(rfPorts.length, gamma);
+        const t0 = Math.sqrt(1 - gamma * gamma);
+        m[b][a] = cplx(db(fwdDb(f)) * (active ? 1 : t0));
+        m[a][b] = cplx(db(revDb(f)) * (active ? 1 : t0));
         return m;
       },
     };
@@ -131,8 +147,8 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
     case 'eccosorb':
       return flat2(`Eccosorb −${ECCOSORB_DB} dB, flat (placeholder)`, () => -ECCOSORB_DB, () => -ECCOSORB_DB, ['loss is a placeholder (0.1 dB at all frequencies)']);
     case 'isolator': case 'isolator2': {
-      const iso = t.id === 'isolator2' ? 2 * ISOLATION_DB : ISOLATION_DB;
-      return flat2(`isolator 0 dB / ${iso} dB reverse`, () => 0, (f) => bandTaper(iso, f, fMin, fMax), [bandNote]);
+      const nr = nonRecip(p, t.id === 'isolator2' ? 2 : 1);
+      return flat2(`isolator −${nr.il} dB / −${nr.iso} dB reverse, |S11| −${nr.rl} dB`, () => -nr.il, (f) => bandTaper(-nr.iso, f, fMin, fMax), [bandNote, ...nr.notes], false, db(-nr.rl));
     }
     case 'hemt': case 'rtamp': case 'paramp': {
       const g = num(p.gainDb);
@@ -159,14 +175,17 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
       // Circulation 1 → 2 → 3 → 1 (port ids; the symbol's arrow follows them, also when flipped).
       const order = ['1', '2', '3'].map(idx);
       if (order.some((i) => i < 0)) return undefined;
+      const nr = nonRecip(p, 1);
+      const g0 = db(-nr.rl);
       return {
-        ...base, label: `generic: circulator 1→2→3→1, 0 dB / ${ISOLATION_DB} dB isolation`, notes: [bandNote, 'kept passive: where isolation tapers, transmission is reduced so no port gives out more power than goes in'],
+        ...base, label: `generic: circulator 1→2→3→1, −${nr.il} dB / −${nr.iso} dB isolation, |S11| −${nr.rl} dB`, notes: [bandNote, ...nr.notes, 'kept passive: where isolation tapers, transmission is reduced so no port gives out more power than goes in'],
         at: (f) => {
-          const m = matrix(rfPorts.length);
+          const m = matrix(rfPorts.length, g0);
           // Passive: per input port |S11|² + |fwd|² + |rev|² ≤ 1. Scale fwd and rev down together when needed (in band by
           // 0.04 dB; out of band, where the isolation tapers to 0 dB, towards a −3 dB / −3 dB junction).
-          let fwd = T0, rev = db(bandTaper(ISOLATION_DB, f, fMin, fMax)) * T0;
-          const k = Math.sqrt((1 - GAMMA0 * GAMMA0) / (fwd * fwd + rev * rev));
+          const t0 = Math.sqrt(1 - g0 * g0);
+          let fwd = db(-nr.il) * t0, rev = db(bandTaper(-nr.iso, f, fMin, fMax)) * t0;
+          const k = Math.sqrt((1 - g0 * g0) / (fwd * fwd + rev * rev));
           if (k < 1) { fwd *= k; rev *= k; }
           for (let j = 0; j < 3; j++) {
             const a = order[j], b = order[(j + 1) % 3];

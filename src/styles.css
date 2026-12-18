@@ -381,6 +381,7 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .pf-val .unit { margin-left: 4px; color: #64748b; }
 .pf-note { color: #92400e; }
 .pf-snippet { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: #334155; white-space: pre-wrap; word-break: break-word; }
+.pf-spark { display: block; margin-top: 3px; }
 .canvas.sim-mode .react-flow__handle { box-shadow: 0 0 0 3px rgba(220, 38, 38, .25); }
 .sim-banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20; background: #fff7ed;
   border: 1px solid #fdba74; border-radius: 6px; padding: 6px 10px; font-size: 12.5px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { typeOf } from '../library/registry';
 import { applyChoices, checkChoices, findProposals, textAmount, type Choice, type Proposal } from '../model/pdfFill';
 import { effectiveParams, newId } from '../model/resolve';
+import { elementRfPorts } from '../model/touchstoneAttach';
 import type { ParamValue, Setup } from '../model/types';
 import type { PdfFillRequest } from './pdfFillStore';
 import { MAX_PAGES, readPdfText } from './pdfText';
@@ -32,6 +33,12 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
   useEffect(() => {
     let live = true;
     const params = type?.params ?? [];
+    // Band for the medians of curves: the element's own band when set on it or its part, else the one in the PDF.
+    const own = (k: string) => inst?.params?.[k] ?? part?.params?.[k];
+    const lo = Number(own('fMinGHz')), hi = Number(own('fMaxGHz'));
+    const band: [number, number] | undefined = own('fMinGHz') !== undefined && own('fMaxGHz') !== undefined && hi > lo ? [lo, hi] : undefined;
+    const rfPorts = inst ? elementRfPorts(inst, setup).length : undefined;
+    const reciprocal = type ? type.category !== 'Non-reciprocal' && !type.params?.some((x) => x.key === 'gainDb') : undefined;
     (async () => {
       const all: Proposal[] = [];
       for (let i = 0; i < req.files.length; i++) {
@@ -43,10 +50,10 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
         else if (textAmount(r.pages) < 20) {
           st = { name: f.name, state: 'empty', text: 'No text layer found (a scanned image?): nothing can be read. Text recognition (OCR) is not done here; enter the values by hand.' };
         } else {
-          const found = findProposals(r.pages, params, f.name);
+          const found = findProposals(r.pages, params, f.name, { typeId: type?.id, typeName: type?.name, rfPorts, reciprocal, band, serial: inst?.serial });
           all.push(...found);
           const pages = r.nPages > r.pages.length ? `first ${r.pages.length} of ${r.nPages} pages read` : `${r.nPages} page${r.nPages > 1 ? 's' : ''} read`;
-          st = { name: f.name, state: 'ok', text: `${pages}; ${found.length ? `${found.length} value${found.length > 1 ? 's' : ''} found` : 'no labelled serial number, model, manufacturer or parameter value found'}.` };
+          st = { name: f.name, state: 'ok', text: `${pages}; ${found.length ? `${found.length} value${found.length > 1 ? 's' : ''} found` : 'no serial number, model, manufacturer, parameter value or chart curve found'}.` };
         }
         setFiles((prev) => prev.map((x, k) => (k === i ? st : x)));
       }
@@ -73,6 +80,9 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
     if (p.field === 'serial') return show(inst.serial);
     if (p.field === 'model') return part ? part.model : '(no part: creates one)';
     if (p.field === 'manufacturer') return part ? show(part.manufacturer) : '(no part)';
+    if (p.field === 'touchstone' && p.target === 'part') return part ? (part.touchstone ? `part: ${part.touchstone.split('/').pop()} (replaced)` : 'part: —') : '(no part: tick a model)';
+    if (p.field === 'touchstone') return inst.measured?.file ? `${inst.measured.file.split('/').pop()} (replaced)` : '—';
+    if (p.field === 'noiseData') return inst.measured?.noiseFile ? `${inst.measured.noiseFile.split('/').pop()} (replaced)` : '—';
     const k = p.field.slice('param:'.length);
     if (paramsTo === 'part' && part) return show(part.params?.[k]);
     return inst.params?.[k] !== undefined ? show(inst.params[k]) : `${show(eff[k])}${eff[k] !== undefined ? (part?.params?.[k] !== undefined ? ' (from part)' : ' (default)') : ''}`;
@@ -89,7 +99,20 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
     return next;
   });
 
-  const choices = (): Choice[] => [...ticked].sort((a, b) => a - b).map((i) => ({ field: props[i].field, value: edits[i] ?? props[i].value }));
+  // Ticked values that need a catalogue part (manufacturer, datasheet S-parameters) on an element without one: the
+  // part is created from a model, either a ticked model row or the name typed in the field below the table
+  // (pre-filled with the first model read from the PDF; the user can change it).
+  const tickedFields = new Set([...ticked].map((i) => props[i].field));
+  const needsPart = !!inst && !part && !tickedFields.has('model')
+    && [...ticked].some((i) => props[i].field === 'manufacturer' || (props[i].field === 'touchstone' && props[i].target === 'part'));
+  const firstModel = props.find((p) => p.field === 'model');
+  const [newModel, setNewModel] = useState<string | undefined>(undefined);
+  const modelForPart = (newModel ?? (firstModel ? String(firstModel.value) : '')).trim();
+
+  const choices = (): Choice[] => [
+    ...[...ticked].sort((a, b) => a - b).map((i) => ({ field: props[i].field, value: edits[i] ?? props[i].value, data: props[i].data, temperature: props[i].temperature, target: props[i].target })),
+    ...(needsPart && modelForPart ? [{ field: 'model' as const, value: modelForPart }] : []),
+  ];
 
   const apply = () => {
     if (!inst) return;
@@ -108,9 +131,12 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
         <h3>Fill from PDF: {inst ? (inst.label || type?.name || inst.id) : req.instId}</h3>
         {!inst && <p className="error">This element no longer exists.</p>}
         <p className="small muted">
-          Values found in the text of the PDF, each with the line it was read from: check them against the document. Nothing
-          changes until you tick values and press Apply (one undo step). Only clearly labelled text is read; values on plots and
-          S-parameters are not read from PDFs (attach a Touchstone file, .s2p …, for S-parameters). At most the first {MAX_PAGES} pages are read.
+          Values found in the PDF, each with the line or chart it was read from: check them against the document. Nothing
+          changes until you tick values and press Apply (one undo step). Text values must be labelled (unlabelled title lines are
+          marked as such). Curves are read only from vector charts (the plotted points, not pixels); what a curve does not contain
+          (phases, a gain plot's S11 …) is written as 0 and said in the file. Curves of one unit (a test report, or a legend entry with
+          this unit's serial number) go to the unit; typical datasheet curves go to the part. A Touchstone file (.sNp) is better when
+          you have one. At most the first {MAX_PAGES} pages are read.
           {!req.attachedTo && ' The PDF was not attached (see the message in the editor); the values can still be used.'}
         </p>
         <ul className="pf-files">
@@ -141,10 +167,12 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
                 {props.map((p, i) => (
                   <tr key={i} className={ticked.has(i) ? 'on' : undefined}>
                     <td><input type="checkbox" checked={ticked.has(i)} onChange={() => toggle(i)} aria-label={`Use ${p.label} ${p.value}`} /></td>
-                    <td>{p.label}{p.field === 'model' && !part ? <div className="small muted">creates a catalogue part</div> : null}</td>
+                    <td>{p.label}{p.field === 'model' && !part ? <div className="small muted">creates a catalogue part</div> : null}
+                      {p.target && <div className="small muted">{p.target === 'part' ? 'goes to the part (datasheet data)' : 'goes to this unit (its measurement)'}</div>}</td>
                     <td className="pf-val">
                       <input value={edits[i] ?? String(p.value)} onChange={(e) => { const v = e.target.value; setEdits((x) => ({ ...x, [i]: v })); }} spellCheck={false} />
                       {p.unit && <span className="unit">{p.unit}</span>}
+                      {p.points && <Spark points={p.points} unit={p.field === 'noiseData' ? 'K' : 'dB'} />}
                       {p.note && <div className="small pf-note">{p.note}</div>}
                     </td>
                     <td className="small">{current(p)}</td>
@@ -159,6 +187,14 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
           </div>
         </>}
 
+        {needsPart && (
+          <div className="pf-target small">
+            This element has no catalogue part; the ticked manufacturer / datasheet data go to a new part. Model of the new part:{' '}
+            <input value={newModel ?? (firstModel ? String(firstModel.value) : '')} placeholder="model / part number" spellCheck={false}
+              onChange={(e) => setNewModel(e.target.value)} aria-label="Model of the new part" />
+            {firstModel && newModel === undefined && <span className="muted"> (read from the PDF, p. {firstModel.page})</span>}
+          </div>
+        )}
         {errors.map((e) => <div key={e} className="error small">{e}</div>)}
         <div className="dsf-actions">
           <button className="tbtn primary" disabled={!inst || !ticked.size} onClick={apply}>Apply {ticked.size ? `${ticked.size} value${ticked.size > 1 ? 's' : ''}` : ''}</button>
@@ -166,5 +202,20 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
         </div>
       </div>
     </div>
+  );
+}
+
+/** Small preview of a curve (x: GHz), with its ranges. */
+function Spark({ points, unit }: { points: [number, number][]; unit: string }) {
+  const W = 180, H = 44;
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = (x: number) => ((x - x0) / (x1 - x0 || 1)) * (W - 4) + 2, sy = (y: number) => H - 2 - ((y - y0) / (y1 - y0 || 1)) * (H - 4);
+  const d = points.map(([x, y], i) => `${i ? 'L' : 'M'}${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join('');
+  return (
+    <svg className="pf-spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`curve ${x0}–${x1} GHz, ${y0}–${y1} ${unit}`}>
+      <rect x={0.5} y={0.5} width={W - 1} height={H - 1} fill="none" stroke="#ccc" />
+      <path d={d} fill="none" stroke="#2563eb" strokeWidth={1.2} />
+    </svg>
   );
 }

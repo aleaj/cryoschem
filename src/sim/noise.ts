@@ -4,17 +4,20 @@
  *
  * Every element i has a power gain G_i and an added noise n_i referred to its own input (photons, i.e. quanta per
  * second per hertz of bandwidth):
- *   amplifier          n_i from its parameters ("added noise" in photons, else noise temperature, else noise figure);
+ *   amplifier          n_i from the unit's measured noise data (noise temperature vs frequency, measured.noiseFile;
+ *                      linear interpolation, used only inside its frequency range), else from its parameters ("added
+ *                      noise" in photons, else noise temperature, else noise figure);
  *   passive (G ≤ 1)    n_i = (1/G_i − 1) · n_BE(T_i, f)  (from n_out = G n_in + (1 − G) n_BE(T), Krinner et al. 2019).
  * Referred to the chain input (Friis, H. T. Friis, Proc. IRE 32, 419 (1944)):
  *   n_sys = Σ_i n_i / (G_1 ⋯ G_{i−1}),   T_sys = h f n_sys / k_B.
  * Conversion T_N ↔ photons: n = k_B T_N / (h f), the convention in which the quantum limit of a phase-preserving
  * amplifier is n = 1/2, T_N = h f / (2 k_B) (Clerk et al., Rev. Mod. Phys. 82, 1155 (2010)).
- * Noise parameters are frequency independent as given (no frequency-dependent noise data are read yet).
+ * Noise parameters are frequency independent as given; measured noise data are frequency dependent.
  */
 import { effectiveParams } from '../model/resolve';
 import type { Setup } from '../model/types';
 import type { Hop, LinePath } from './lineTemp';
+import { noiseAt, parseNoiseData, type NoiseData } from './noiseData';
 import { nBE } from './temperature';
 
 const H = 6.62607015e-34, KB = 1.380649e-23;
@@ -25,8 +28,35 @@ const num = (v: unknown) => (v === undefined || v === '' || v === null || !Numbe
 
 export interface AmpNoise { n(fHz: number): number; how: string }
 
-/** Input-referred added noise of an amplifier from its parameters; undefined when none is set. */
+/**
+ * Input-referred added noise of an amplifier: measured noise data inside their frequency range, else its parameters;
+ * undefined when there is neither.
+ */
 export function ampNoise(setup: Setup, componentId: string): AmpNoise | undefined {
+  const inst = setup.components.find((c) => c.id === componentId);
+  if (!inst) return undefined;
+  const fromParams = paramNoise(setup, componentId);
+  const key = inst.measured?.noiseFile;
+  let data: NoiseData | undefined;
+  if (key && setup.files[key] !== undefined) { try { data = parseNoiseData(setup.files[key]); } catch { data = undefined; } }
+  if (!data) return fromParams;
+  const d = data;
+  const name = key!.split('/').pop();
+  const range = `${d.fGHz[0]}–${d.fGHz[d.fGHz.length - 1]} GHz`;
+  const T = inst.measured?.temperature ? ` at ${inst.measured.temperature}` : '';
+  const end = (f: number) => d.TK[f < d.fGHz[0] * 1e9 ? 0 : d.TK.length - 1];
+  return {
+    n: (f) => {
+      const t = noiseAt(d, f / 1e9);
+      if (t !== undefined) return photonsFromK(t, f);
+      return fromParams ? fromParams.n(f) : photonsFromK(end(f), f);
+    },
+    how: `measured noise data ${name}${T} (${range}, interpolated); outside: ${fromParams ? fromParams.how : 'the nearest end value'}`,
+  };
+}
+
+/** Added noise from the parameters only. */
+function paramNoise(setup: Setup, componentId: string): AmpNoise | undefined {
   const inst = setup.components.find((c) => c.id === componentId);
   if (!inst) return undefined;
   const p = effectiveParams(inst, setup);

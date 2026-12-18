@@ -62,7 +62,7 @@ export const isStored = (a: Attachment) => isDatasheetPath(a.file);
 
 /** True if any part, unit or measurement still refers to the file key. */
 export function fileUsed(setup: Setup, key: string): boolean {
-  return setup.components.some((c) => c.measured?.file === key || c.attachments?.some((a) => a.file === key))
+  return setup.components.some((c) => c.measured?.file === key || c.measured?.noiseFile === key || c.attachments?.some((a) => a.file === key))
     || setup.parts.some((p) => p.touchstone === key || p.attachments?.some((a) => a.file === key));
 }
 

@@ -105,6 +105,11 @@ of this, from labelled text only):
 
 When asked to import S-parameters for a part from its attached PDFs (`datasheets/parts/<part-id>/*.pdf`):
 
+0. The app's **Fill from PDF** (drop the PDF on the element) already reads curves of *vector* charts exactly (the plotted
+   points, `src/model/pdfCharts.ts`) and proposes Touchstone files, noise data (`measured.noiseFile`, two columns
+   GHz / K, see `src/sim/noiseData.ts`) and parameter values for the user to tick. Prefer that for charts; the steps
+   below are for tables, image-only plots, or when the user asks you to do it by hand.
+
 1. Look for S-parameter data in the PDF: numeric tables first, then plots.
 2. Write a Touchstone v1 file (`.s2p`, `# GHz S DB R 50`, or `.s1p` / `.s3p` as appropriate) and put its text in the setup's
    `files` under a new key (e.g. `"parts/<part-id>/vendor.s2p"`); set the part's `touchstone` to that key. Port order: the

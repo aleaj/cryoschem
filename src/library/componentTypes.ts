@@ -14,6 +14,13 @@ const band = [
   { key: 'fMinGHz', label: 'Band low', unit: 'GHz', kind: 'number' as const },
   { key: 'fMaxGHz', label: 'Band high', unit: 'GHz', kind: 'number' as const },
 ];
+/** In-band figures of a circulator / isolator (positive dB; blank: the generic model's assumed values, sim/generic.ts). */
+const nonReciprocal = [
+  ...band,
+  { key: 'insertionLossDb', label: 'Insertion loss', unit: 'dB', kind: 'number' as const },
+  { key: 'isolationDb', label: 'Isolation', unit: 'dB', kind: 'number' as const },
+  { key: 'returnLossDb', label: 'Return loss (port match)', unit: 'dB', kind: 'number' as const },
+];
 
 /** Palette categories used by the built-in types (in palette order). Custom types may use any category string. */
 export const BUILTIN_CATEGORIES = [
@@ -429,16 +436,16 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
       { id: '2', side: 'bottom' },
       { id: '3', side: 'top' },
     ],
-    params: band, sim: { kind: 'none' },
+    params: nonReciprocal, sim: { kind: 'none' },
     description: 'Circulation 1 → 2 → 3.',
   },
   {
     id: 'isolator', name: 'Isolator', category: 'Non-reciprocal', symbol: 'isolator',
-    ports: twoPort, flow: ['1', '2'], params: band, sim: { kind: 'none' },
+    ports: twoPort, flow: ['1', '2'], params: nonReciprocal, sim: { kind: 'none' },
   },
   {
     id: 'isolator2', name: 'Dual-junction isolator', category: 'Non-reciprocal', symbol: 'isolator2',
-    ports: twoPort, flow: ['1', '2'], params: band, sim: { kind: 'none' },
+    ports: twoPort, flow: ['1', '2'], params: nonReciprocal, sim: { kind: 'none' },
   },
   {
     id: 'hemt', name: 'HEMT amplifier', category: 'Amplification', symbol: 'amplifier',

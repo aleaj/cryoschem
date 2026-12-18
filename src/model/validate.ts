@@ -6,6 +6,7 @@
  */
 import { nodeBox } from '../layout/geometry';
 import { typeOf } from '../library/registry';
+import { parseNoiseData } from '../sim/noiseData';
 import { stageAt, typePortsOf } from './resolve';
 import type { Setup } from './types';
 
@@ -75,6 +76,16 @@ export function validateSetup(s: Setup): Problem[] {
         const d = typePortsOf(c, s).find((x) => x.id === p);
         if (!d) warn(at, `terminatedPorts: no port "${p}"`);
         else if (d.kind && d.kind !== 'rf') err(at, `terminatedPorts: port "${p}" is not an RF port (a 50 Ω termination needs one)`);
+      }
+    }
+    if (c.measured) {
+      const files = s.files ?? {};
+      if (!c.measured.file && !c.measured.noiseFile) warn(at, 'measured: neither "file" nor "noiseFile" is set');
+      if (c.measured.file && files[c.measured.file] === undefined) err(at, `measured.file: no "${c.measured.file}" in files`);
+      if (c.measured.noiseFile) {
+        const t = files[c.measured.noiseFile];
+        if (t === undefined) err(at, `measured.noiseFile: no "${c.measured.noiseFile}" in files`);
+        else { try { parseNoiseData(t); } catch (e) { err(at, `measured.noiseFile: ${(e as Error).message}`); } }
       }
     }
   }

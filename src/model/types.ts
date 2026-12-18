@@ -168,7 +168,13 @@ export interface Line {
 }
 
 export interface MeasuredData {
-  file: string;                // key into Setup.files
+  /** Key into Setup.files: measured Touchstone data of this unit. */
+  file?: string;
+  /**
+   * Key into Setup.files: measured noise temperature vs frequency of this unit (amplifiers; format in
+   * sim/noiseData.ts). Used by the noise simulation in its frequency range instead of the noise parameters.
+   */
+  noiseFile?: string;
   date?: string;
   temperature?: string;        // "4 K", "RT", …
   notes?: string;

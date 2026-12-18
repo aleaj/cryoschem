@@ -13,6 +13,8 @@ import { DropZone } from './DropZone';
 import { dropFiles, pickFiles, TOUCHSTONE_ACCEPT } from './fileDrop';
 import type { AttachTarget } from '../model/attachments';
 import { SParamPlot } from './SParamPlot';
+import { CurvePreview } from './CurvePreview';
+import { parseNoiseData, type NoiseData } from '../sim/noiseData';
 import { AttachmentList } from './Attachments';
 import { CategoryColorPicker } from './CategoryColorPicker';
 import { TagChip, TagsPanel } from './Tags';
@@ -102,6 +104,38 @@ export const CategoryTag = ({ setup, category }: { setup: Setup; category: strin
   return <span className="cattag" title={c ? `Category "${category}" (${c})` : `Category "${category}" (no colour)`}>
     <span className={`chip${c ? '' : ' none'}`} style={c ? { background: c } : undefined} />{category}</span>;
 };
+
+/** Change a unit's measured data; drops `measured` when it holds no file any more. */
+function setMeasured(s: Setup, id: string, patch: Partial<NonNullable<Instance['measured']>>): Setup {
+  return {
+    ...s,
+    components: s.components.map((c) => {
+      if (c.id !== id) return c;
+      const m = { ...(c.measured ?? {}), ...patch };
+      for (const k of Object.keys(m) as (keyof typeof m)[]) if (m[k] === undefined) delete m[k];
+      return { ...c, measured: m.file || m.noiseFile ? m : undefined };
+    }),
+  };
+}
+
+/** Measured noise temperature vs frequency of a unit (from Fill from PDF): file name, range, plot, remove. */
+function NoiseDataRow({ setup, inst, update }: { setup: Setup; inst: Instance; update: Props['update'] }) {
+  const key = inst.measured!.noiseFile!;
+  const text = setup.files[key];
+  let data: NoiseData | undefined, err: string | undefined;
+  if (text === undefined) err = 'the file is missing from the setup';
+  else { try { data = parseNoiseData(text); } catch (e) { err = (e as Error).message; } }
+  return <>
+    <div className="row">
+      <span className="filename" title="Input-referred noise temperature vs frequency; used by the noise simulation inside its frequency range">
+        noise: {key.split('/').pop()}{data ? ` (${data.fGHz.length} points, ${data.fGHz[0]}–${data.fGHz[data.fGHz.length - 1]} GHz)` : ''}
+      </span>
+      <button title="Remove the measured noise data of this unit" onClick={() => update((s) => dropFileIfUnused(setMeasured(s, inst.id, { noiseFile: undefined }), key))}>✕</button>
+    </div>
+    {err && <div className="error small">Noise data: {err}</div>}
+    {data && <CurvePreview points={data.fGHz.map((f, i) => [f, data!.TK[i]])} yLabel="T_N (K)" />}
+  </>;
+}
 
 function dropFileIfUnused(s: Setup, key?: string): Setup {
   if (!key || fileUsed(s, key)) return s;
@@ -337,8 +371,9 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
         <div className="row">
           <span className="filename">{inst.measured?.file ? `measured: ${inst.measured.file.split('/').pop()}` : 'no measurement of this unit'}</span>
           <button onClick={async () => run(await pickFiles(TOUCHSTONE_ACCEPT, false))} title="Or drop a .sNp file on this section or on the element">Attach measured .sNp</button>
-          {inst.measured && <button onClick={() => update((s) => dropFileIfUnused({ ...s, components: s.components.map((c) => c.id === inst.id ? { ...c, measured: undefined } : c) }, inst.measured?.file))}>✕</button>}
+          {inst.measured?.file && <button title="Remove the measured S-parameters of this unit" onClick={() => update((s) => dropFileIfUnused(setMeasured(s, inst.id, { file: undefined }), inst.measured?.file))}>✕</button>}
         </div>
+        {inst.measured?.noiseFile && <NoiseDataRow setup={setup} inst={inst} update={update} />}
         {inst.measured && (
           <div className="row2">
             <Field label="Measured at"><input value={inst.measured.temperature ?? ''} placeholder="e.g. 4 K, RT" onChange={(e) => patch({ measured: { ...inst.measured!, temperature: e.target.value || undefined } })} /></Field>
@@ -352,7 +387,7 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
             ? <SParamPlot key={inst.id + ok.map((s) => s.label).join()} traces={ok.map((s) => ({ label: s.label, dashed: s.dashed, net: s.result as never }))} />
             : <div className="muted small">No data. Attach a measured Touchstone file, or a vendor file on the part.</div>;
         })()}
-        <div className="muted small">Drop a measured .sNp file here or on the element; vendor data go on the part (Part section). S-parameters are read only from Touchstone files, never from PDFs.</div>
+        <div className="muted small">Drop a measured .sNp file here or on the element; vendor data go on the part (Part section). From a PDF, Fill from PDF can read |S21| and a noise curve off a vector gain / noise chart; other S-parameters come only from Touchstone files.</div>
         </>}</DropZone>
       </Section>
 

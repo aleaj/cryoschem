@@ -5,10 +5,14 @@
  * started, pdf.js itself falls back to parsing on the main thread (slower, same result).
  * The single-file build leaves pdf.js out entirely (pdfFillStore.ts PDF_TEXT_AVAILABLE).
  *
- * Only the text layer is read (no rendering, no OCR): a scanned PDF has none. A PDF that needs a password to open
- * (a "user" password) cannot be read; one with only an owner password (restrictions on printing / copying) opens.
+ * Only the text layer and vector line charts are read (no rendering, no OCR): a scanned PDF has neither. Charts are
+ * looked for on pages with stroked paths (model/pdfCharts.ts, paths collected by pdfGraphics.ts).
+ * A PDF that needs a password to open (a "user" password) cannot be read; one with only an owner password
+ * (restrictions on printing / copying) opens.
  */
+import { findCharts, type Chart } from '../model/pdfCharts';
 import { itemsToLines, type PdfPage, type TextRun } from '../model/pdfFill';
+import { pageStrokes, pageTexts, type PdfOps, type PdfPageLike } from './pdfGraphics';
 import { PDF_TEXT_AVAILABLE, PDF_TEXT_UNAVAILABLE } from './pdfFillStore';
 
 /** Pages read at most (test reports and datasheets put the key values first; manuals can be hundreds of pages). */
@@ -50,14 +54,15 @@ export async function readPdfText(bytes: Uint8Array, maxPages = MAX_PAGES): Prom
     const pages: PdfPage[] = [];
     for (let i = 1; i <= n; i++) {
       const page = await doc.getPage(i);
-      const tc = await page.getTextContent();
-      const runs: TextRun[] = [];
-      for (const it of tc.items) {
-        if (!('str' in it)) continue;
-        const [a, b, c, d, x, y] = it.transform as number[];
-        runs.push({ str: it.str, x, y, width: it.width || 0, height: it.height || Math.hypot(c, d) || Math.hypot(a, b) });
-      }
-      pages.push({ page: i, lines: itemsToLines(runs) });
+      const texts = await pageTexts(page as unknown as PdfPageLike);
+      // Lines from horizontal text only: a rotated axis title would join the tick labels beside it ("Gain [dB] 20").
+      const runs: TextRun[] = texts.filter((t) => Math.abs(t.angle) < 1).map((t) => ({ str: t.str, x: t.x, y: t.y, width: t.w, height: t.h }));
+      let charts: Chart[] = [];
+      try {
+        const strokes = await pageStrokes(page as unknown as PdfPageLike, pdfjs.OPS as unknown as PdfOps);
+        if (strokes.length) charts = findCharts(i, texts, strokes);
+      } catch { /* charts are extra: never lose the text because of them */ }
+      pages.push({ page: i, lines: itemsToLines(runs), ...(charts.length ? { charts } : {}) });
       page.cleanup();
     }
     return { ok: true, pages, nPages: doc.numPages };

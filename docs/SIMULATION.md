@@ -57,9 +57,9 @@ What is in the network:
 | Unconnected ports | terminated with −20 dB return loss |
 | Port with a 50 Ω termination on it (`terminatedPorts`) | loaded like a termination element: −20 dB return loss (the connector loss of a wire to a separate termination is left out). Because unconnected ports are loaded the same way, the S-parameters do not change when a free port is ticked as terminated; the tick records the hardware. Listed in the element's notes |
 | Attenuator | −A dB, flat, reciprocal |
-| Isolator | 0 dB forward, −20 dB reverse |
-| Dual-junction isolator | 0 dB forward, −40 dB reverse |
-| Circulator (3-port) | 0 dB in the circulation direction, −20 dB isolation against it; outside the band, where the isolation tapers to 0 dB, both are scaled down together so the circulator stays passive (at 0 dB isolation: −3 dB each way) (note: with −20 dB loads on the third port the reverse path also gets the reflection via that port, so the circulator alone gives ≈ −14 dB reverse in the worst phase) |
+| Isolator | 0 dB forward, −20 dB reverse; with the parameters *Insertion loss*, *Isolation*, *Return loss* set: those values in band (return loss sets \|S11\| = \|S22\|) |
+| Dual-junction isolator | 0 dB forward, −40 dB reverse; parameters as for the isolator |
+| Circulator (3-port) | 0 dB in the circulation direction, −20 dB isolation against it, or the *Insertion loss* / *Isolation* / *Return loss* parameters when set; outside the band, where the isolation tapers to 0 dB, both are scaled down together so the circulator stays passive (at 0 dB isolation: −3 dB each way) (note: with −20 dB loads on the third port the reverse path also gets the reflection via that port, so the circulator alone gives ≈ −14 dB reverse in the worst phase) |
 | Directional coupler | coupled −C dB, through √(1 − 10^(−C/10)), directivity 20 dB (all scaled by ≈ 0.04 dB to stay passive with −20 dB return loss) |
 | Switch (SPnT) | selected throw 0 dB, other throws −60 dB |
 | HEMT, TWPA | gain G from the element's parameters, reverse −40 dB |
@@ -151,8 +151,10 @@ Each element i on the path has a power gain G_i = |S_out,in|² (from the same mo
 n_i in photons (quanta per second per hertz), referred to its own input:
 - **Amplifier** (HEMT, RT amplifier, TWPA/JPA): from its parameters, in this order: *Added noise (photons)*, else
   *Noise temperature* T_N with n = k_B T_N / (h f), else *Noise figure* with T_N = 290 K · (10^(NF/10) − 1). The given value
-  is **frequency independent** (constant photons, or constant T_N, so n ∝ 1/f) until frequency-dependent noise data
-  can be attached. An amplifier with none of them counts as noiseless, and the app warns.
+  is **frequency independent** (constant photons, or constant T_N, so n ∝ 1/f). A unit with **measured noise data**
+  (`measured.noiseFile`: T_N vs frequency, e.g. read from a test report's noise plot with Fill from PDF; format in
+  `src/sim/noiseData.ts`) uses them instead, interpolated linearly, inside their frequency range; outside it the
+  parameters above (else the nearest end value). An amplifier with none of them counts as noiseless, and the app warns.
 - **Passive element or wire half** at physical temperature T: n_i = (1/G_i − 1) · n_BE(T, f), which is the line-temperature
   formula n_out = G n_in + (1 − G) n_BE(T) written as n_out = G (n_in + n_i).
 

@@ -32,7 +32,8 @@ export function SParamPlot({ traces }: { traces: Trace[] }) {
       key: `${t.label}-${i}${j}`, name: `S${i + 1}${j + 1}`, src: t.label, dashed: t.dashed, ij: `${i + 1}${j + 1}`,
       pts: t.net.freqHz.map((f, k) => [f / 1e9, dB(t.net.s[k][i][j])] as [number, number]),
     })),
-  );
+  // An S_ij that is exactly 0 everywhere is not in the data (e.g. |S21| read from a gain plot): not drawn.
+  ).filter((s) => s.pts.some((p) => Number.isFinite(p[1])));
   const xs = series.flatMap((s) => s.pts.map((p) => p[0]));
   // Ideal / very well matched values (< −100 dB) would squash the scale; clip the display there.
   const FLOOR = -100;

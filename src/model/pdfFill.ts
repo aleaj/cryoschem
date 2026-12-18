@@ -14,12 +14,34 @@
  *    unit of the same kind (converted, e.g. MHz → GHz), or the unit in brackets after the label ("Gain (dB) 40").
  *    The band (fMinGHz / fMaxGHz) comes from a labelled range, e.g. "Frequency range: 4–8 GHz".
  * Qualifiers (typ., min., >, ≈) are kept as a note; ranges for single values (e.g. "Gain 38–42 dB") are not
- * proposed. S-parameters are never read from a PDF (only from Touchstone files).
+ * proposed.
+ *
+ * Unlabelled title lines, as in vendor test reports ("XYZ-AMP4_8 s/n 12AB", "4-8 GHz Cryogenic Low Noise Amplifier",
+ * footer "Example Microwave • www.examplemicrowave.com"), give, with a note saying they were not labelled:
+ *  - model: the one to three words before a serial number at the start of a line;
+ *  - manufacturer: a name in the same line as a web address whose letters spell the domain name;
+ *  - band: a frequency range at the start of a line, followed by words.
+ *
+ * Curves of vector charts (model/pdfCharts.ts; the plotted points themselves, not traced pixels), recognised by their
+ * legend entry or axis title, whatever the vendor:
+ *  - amplifiers (a gain parameter): a gain curve in dB → S-parameters with |S21| only (gainTouchstone) and the median
+ *    gain over the band; a noise curve in K → noise data (sim/noiseData.ts) and the median noise temperature;
+ *  - other 2-ports and circulators: a transmission curve (S21, insertion loss) with, when present, isolation (S12) and
+ *    port match (S11, return loss) → a 2- or 3-port Touchstone file, and the medians of the type's parameters
+ *    (insertion loss, isolation, return loss, attenuation). Reciprocal elements get S12 = S21; a circulator's ports
+ *    are assumed alike. What the curves do not give is written as 0 and stated in the file.
+ * Curves are grouped by chart and temperature (from the legend, chart title or heading: "@3K", "Tamb=5 K"); a group
+ * with two curves of one kind (e.g. ten units in one plot) gives nothing, except the curves labelled with this unit's
+ * serial number, which are this unit's measurement. Otherwise a test report (serial number in the text, data not
+ * called typical) is the unit's measurement, and datasheet curves are the part's. Coldest measurement first.
  */
+import { formatNoiseData } from '../sim/noiseData';
+import { fileUsed } from './attachments';
+import type { Chart, ChartSeries } from './pdfCharts';
 import type { Instance, ParamDef, ParamValue, Part, Setup } from './types';
 
 /** One line of text per entry, top to bottom; columns separated by three or more spaces (see itemsToLines). */
-export interface PdfPage { page: number; lines: string[] }
+export interface PdfPage { page: number; lines: string[]; charts?: Chart[] }
 
 /** A positioned text run as pdf.js returns it (x, y of the baseline origin in PDF units, y upwards). */
 export interface TextRun { str: string; x: number; y: number; width: number; height: number }
@@ -57,7 +79,7 @@ export function itemsToLines(runs: TextRun[]): string[] {
   }).filter((l) => l.trim() !== '');
 }
 
-export type FillField = 'serial' | 'model' | 'manufacturer' | `param:${string}`;
+export type FillField = 'serial' | 'model' | 'manufacturer' | 'touchstone' | 'noiseData' | `param:${string}`;
 
 export interface Proposal {
   field: FillField;
@@ -76,10 +98,21 @@ export interface Proposal {
   snippet: string;
   /** Number of other places with the same value. */
   alsoAt?: number;
+  /** touchstone / noiseData: the file text (value = its file name). */
+  data?: string;
+  /** touchstone / noiseData: measurement temperature, e.g. "5 K". */
+  temperature?: string;
+  /** touchstone / noiseData: where the file goes: the unit (its measurement) or its part (datasheet data). */
+  target?: 'unit' | 'part';
+  /** touchstone / noiseData: the points, for a preview ([GHz, dB] or [GHz, K]). */
+  points?: [number, number][];
 }
 
 /** Plain fields first, then parameters in the type's order. */
-export const FIELD_LABEL: Record<'serial' | 'model' | 'manufacturer', string> = { serial: 'Serial number', model: 'Model / part number', manufacturer: 'Manufacturer' };
+export const FIELD_LABEL: Record<'serial' | 'model' | 'manufacturer' | 'touchstone' | 'noiseData', string> = {
+  serial: 'Serial number', model: 'Model / part number', manufacturer: 'Manufacturer',
+  touchstone: 'Measured S-parameters (S21 from the gain curve)', noiseData: 'Measured noise temperature vs frequency',
+};
 
 // ───────────────────────── text helpers ─────────────────────────
 
@@ -99,7 +132,7 @@ const num = (s: string) => Number(s.replace(MINUS, '-').replace(/^\+/, ''));
 
 // ───────────────────────── serial / model / manufacturer ─────────────────────────
 
-interface Hit { field: FillField; label: string; value: string | number; unit?: string; note?: string; page: number; snippet: string }
+interface Hit { field: FillField; label: string; value: string | number; unit?: string; note?: string; page: number; snippet: string; data?: string; temperature?: string; points?: [number, number][]; target?: 'unit' | 'part' }
 
 /** A serial-number token: starts alphanumeric, contains a digit, 2–40 chars of letters, digits and - _ / . */
 const TOKEN = /^[A-Za-z0-9][A-Za-z0-9\-_/.]{1,39}/;
@@ -162,6 +195,301 @@ function labelledHits(p: PdfPage, field: 'model' | 'manufacturer', re: RegExp, m
 const MODEL_RE = /\b(?:(?:model|part)\s*(?:no\.?|number|#)\s*:?|model\s*:|p\/n\s*[:#]?|part\s*:)\s*/gi;
 const MFR_RE = /\b(?:manufacturer\s*:|manufactured\s+by\s*:?|mfr\.?\s*:|mfg\.?\s*:|vendor\s*:)\s*/gi;
 
+// ───────────────────────── unlabelled title lines ─────────────────────────
+
+const UNLABELLED = 'not labelled in the PDF';
+
+/** "XYZ-AMP4_8 s/n 12AB": one to three words before a serial number at the start of a line. */
+function titleModelHits(p: PdfPage): Hit[] {
+  const out: Hit[] = [];
+  for (const line of p.lines) {
+    const m = /^\s*(\S+(?:\s\S+){0,2}?)\s+(?:s\/n|serial\s*(?:no\.?|number|#)?)\s*[:#]?\s*[A-Za-z0-9]/i.exec(untilColumn(line));
+    if (!m) continue;
+    const v = m[1].trim();
+    // A model has a digit and no label punctuation ("Unit:", "Report").
+    if (!/\d/.test(v) || /[:=]/.test(v) || v.length > 40) continue;
+    out.push({ field: 'model', label: FIELD_LABEL.model, value: v, note: `${UNLABELLED}: the text before the serial number`, page: p.page, snippet: snippetOf(line, 0) });
+  }
+  return out;
+}
+
+/** "Example Microwave • www.examplemicrowave.com": a name whose letters spell the domain of a web address on the line. */
+function webNameHits(p: PdfPage): Hit[] {
+  const out: Hit[] = [];
+  for (const line of p.lines) {
+    const w = /\bwww\.([a-z0-9-]+)\.[a-z.]{2,}/i.exec(line);
+    if (!w) continue;
+    const domain = w[1].toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (const part of line.split(/\s*[•|·;,]\s*|\s{3,}/)) {
+      const name = part.trim();
+      if (!name || /www\.|@|https?:/i.test(name)) continue;
+      if (name.toLowerCase().replace(/[^a-z0-9]/g, '') === domain && /^[A-Z]/.test(name)) {
+        out.push({ field: 'manufacturer', label: FIELD_LABEL.manufacturer, value: name, note: `${UNLABELLED}: the name that matches the web address www.${w[1]}…`, page: p.page, snippet: snippetOf(line, line.indexOf(name)) });
+      }
+    }
+  }
+  return out;
+}
+
+/** "Circulator   XYZ-CIRC1": a table row whose first cell names the element's type and whose second is a model number. */
+function tableModelHits(p: PdfPage, typeName?: string): Hit[] {
+  const word = typeName?.replace(/\(.*?\)/g, '').trim().toLowerCase();
+  if (!word || word.length < 4) return [];
+  const out: Hit[] = [];
+  for (const line of p.lines) {
+    const cells = line.split(/\s{3,}|\t/).map((c) => c.trim()).filter(Boolean);
+    if (cells.length !== 2 || cells[0].toLowerCase() !== word) continue;
+    const v = cells[1];
+    if (!/^[A-Za-z0-9][A-Za-z0-9_\-./]{2,39}$/.test(v) || !/\d/.test(v) || !/[A-Z]/.test(v)) continue;
+    out.push({ field: 'model', label: FIELD_LABEL.model, value: v, note: `${UNLABELLED} as such: the model in the table row "${cells[0]}"`, page: p.page, snippet: snippetOf(line, 0) });
+  }
+  return out;
+}
+
+/** "4-8 GHz Cryogenic Low Noise Amplifier": a frequency range at the start of a line, then words. */
+function titleBandHits(p: PdfPage, params: ParamDef[]): Hit[] {
+  const lo = params.find((x) => x.key === 'fMinGHz'), hi = params.find((x) => x.key === 'fMaxGHz');
+  if (!lo || !hi) return [];
+  const out: Hit[] = [];
+  for (const line of p.lines) {
+    const m = /^\s*(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*(GHz|MHz)\s+[A-Za-z]/.exec(untilColumn(line));
+    if (!m) continue;
+    const f = m[3] === 'MHz' ? 1e-3 : 1;
+    const a = round(Number(m[1]) * f), b = round(Number(m[2]) * f);
+    if (!(b > a)) continue;
+    const note = `${UNLABELLED}: frequency range at the start of a title line${m[3] === 'MHz' ? `; converted from ${m[1]}–${m[2]} MHz` : ''}`;
+    const snippet = snippetOf(line, 0);
+    out.push({ field: 'param:fMinGHz', label: lo.label, value: a, unit: 'GHz', note, page: p.page, snippet });
+    out.push({ field: 'param:fMaxGHz', label: hi.label, value: b, unit: 'GHz', note, page: p.page, snippet });
+  }
+  return out;
+}
+
+// ───────────────────────── chart curves ─────────────────────────
+
+/** What a curve is, from its legend entry (else its axis title), and the unit it must have. */
+type CurveKind = 'gain' | 'noise' | 'fwd' | 'rev' | 'refl';
+const CURVE_KINDS: [CurveKind, RegExp, string][] = [
+  ['gain', /\bgain\b/i, 'dB'],
+  ['noise', /\bnoise\b/i, 'K'],
+  ['fwd', /\bS21\b|insertion loss|\btransmission\b/i, 'dB'],
+  ['rev', /\bisolation\b|\bS12\b/i, 'dB'],
+  ['refl', /\bS11\b|\bS22\b|port match|return loss|\bVSWR\b/i, 'dB'],
+];
+const kindOf = (s: ChartSeries): CurveKind | undefined => {
+  const text = s.name ?? s.axis.title ?? '';
+  const k = CURVE_KINDS.filter(([, re, unit]) => re.test(text) && s.axis.unit === unit && !/VSWR/i.test(text));
+  return k.length === 1 ? k[0][0] : undefined;
+};
+
+/** Touchstone v1 text from S-matrices per frequency (GHz, magnitude/angle; angle 0 throughout). */
+function touchstoneText(n: number, rows: { f: number; s: number[][] }[], comments: string[]): string {
+  const mag = (v: number) => Number(v.toPrecision(6));
+  return [
+    ...comments.map((c) => `! ${c}`),
+    '# GHz S MA R 50',
+    ...rows.map(({ f, s }) => {
+      // 2-port files list S11 S21 S12 S22; others row by row.
+      const order = n === 2 ? [[0, 0], [1, 0], [0, 1], [1, 1]] : s.flatMap((r, i) => r.map((_, j) => [i, j]));
+      return `${Number(f.toFixed(6))} ${order.map(([i, j]) => `${mag(s[i][j])} 0`).join(' ')}`;
+    }),
+  ].join('\n') + '\n';
+}
+
+/** Measured S-parameters from a gain curve: |S21| = 10^(G/20); the rest is not in a gain plot. */
+export function gainTouchstone(points: [number, number][], comments: string[]): string {
+  return touchstoneText(2, points.map(([f, g]) => ({ f, s: [[0, 0], [10 ** (g / 20), 0]] })), [
+    ...comments,
+    'Only |S21| comes from the source: the phase of S21 and S11, S12, S22 are not in it and are written as 0',
+    '(magnitude 0: no reflection, no reverse transmission).',
+  ]);
+}
+
+/** Options for the chart proposals (from the element). */
+export interface ChartOptions {
+  /** The element's type id (circulator: 3-port file with circulation 1 → 2 → 3 → 1). */
+  typeId?: string;
+  /** Number of RF ports of the element. */
+  rfPorts?: number;
+  /** The unit's serial number: curves labelled with it are this unit's measurement. */
+  serial?: string;
+  /** Band for the median values, GHz (else the band read from the PDF, else the whole curve). */
+  band?: [number, number];
+  /** Base of the proposed file names (e.g. the PDF name without extension). */
+  baseName?: string;
+  /** Name of the element's type ("Circulator (3-port)"): rows of a model table that name it give the model. */
+  typeName?: string;
+  /** The element is reciprocal (passive, no ferrite): S12 = S21. Default: true unless it has a gain or is a circulator / isolator type. */
+  reciprocal?: boolean;
+}
+
+/** Linear interpolation of a curve at x (clamped to its ends). */
+function interp(pts: [number, number][], x: number): number {
+  if (x <= pts[0][0]) return pts[0][1];
+  if (x >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
+  let lo = 0, hi = pts.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] <= x) lo = m; else hi = m; }
+  const t = (x - pts[lo][0]) / (pts[hi][0] - pts[lo][0] || 1);
+  return pts[lo][1] + t * (pts[hi][1] - pts[lo][1]);
+}
+
+const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b); const n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
+const fmtK = (t: number) => (t < 1 ? `${round(t * 1000)} mK` : `${round(t)} K`);
+const safeName = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
+const tokenIn = (name: string | undefined, tok: string) => !!name && new RegExp(`(?:^|[\\s,;:(])${escapeRe(tok)}(?:$|[\\s,;:)])`, 'i').test(name);
+
+/** A set of curves measured together: one chart at one temperature, or the curves of one serial number. */
+interface CurveGroup { charts: Chart[]; tempK?: number; byKind: Map<CurveKind, ChartSeries[]>; serial?: string }
+
+function chartHits(charts: Chart[], params: ParamDef[], band: [number, number] | undefined, file: string | undefined, o: ChartOptions, docSerial: boolean): Hit[] {
+  const has = (k: string) => params.some((p) => p.key === k && p.kind === 'number');
+  const nPorts = o.rfPorts;
+  const circ = o.typeId === 'circulator' && nPorts === 3;
+  const amp = has('gainDb');
+  const passive2 = !amp && nPorts === 2;
+  const reciprocal = o.reciprocal ?? !/^(?:isolator|isolator2|circulator)$/.test(o.typeId ?? '');
+  if (!amp && !passive2 && !circ) return [];
+  const xf = (c: Chart) => (c.x.unit === 'GHz' ? 1 : c.x.unit === 'MHz' ? 1e-3 : undefined);
+  const tempOf = (c: Chart, s: ChartSeries) => s.tempK ?? c.tempK;
+
+  // Groups: per chart and temperature; and, when the unit's serial number labels curves, those curves across charts.
+  const groups: CurveGroup[] = [];
+  const add = (g: CurveGroup, c: Chart, s: ChartSeries) => {
+    const k = kindOf(s);
+    if (!k) return;
+    if (!g.charts.includes(c)) g.charts.push(c);
+    g.byKind.set(k, [...(g.byKind.get(k) ?? []), s]);
+  };
+  for (const c of charts) {
+    if (xf(c) === undefined) continue;
+    const temps = [...new Set(c.series.map((s) => tempOf(c, s)))];
+    for (const t of temps) {
+      const g: CurveGroup = { charts: [], tempK: t, byKind: new Map() };
+      for (const s of c.series) if (tempOf(c, s) === t) add(g, c, s);
+      if (g.byKind.size) groups.push(g);
+    }
+  }
+  if (o.serial && o.serial.trim().length >= 3) {
+    const sn = o.serial.trim();
+    const byT = new Map<number | undefined, CurveGroup>();
+    for (const c of charts) {
+      if (xf(c) === undefined) continue;
+      for (const s of c.series) {
+        if (!tokenIn(s.name, sn)) continue;
+        const t = tempOf(c, s);
+        if (!byT.has(t)) byT.set(t, { charts: [], tempK: t, byKind: new Map(), serial: sn });
+        add(byT.get(t)!, c, s);
+      }
+    }
+    groups.unshift(...byT.values());
+  }
+  groups.sort((a, b) => (a.serial ? 0 : 1) - (b.serial ? 0 : 1) || (a.tempK ?? Infinity) - (b.tempK ?? Infinity));
+
+  const out: Hit[] = [];
+  const base = safeName(o.baseName ?? (file ? file.replace(/\.[^.]+$/, '') : 'pdf')) || 'pdf';
+  for (const g of groups) {
+    const one = (k: CurveKind) => { const l = g.byKind.get(k); return l?.length === 1 ? l[0] : undefined; };
+    const c0 = g.charts[0];
+    const f0 = xf(c0)!;
+    const temp = g.tempK !== undefined ? fmtK(g.tempK) : undefined;
+    const typical = g.charts.some((c) => /typical/i.test(`${c.context ?? ''} ${c.title ?? ''}`));
+    // A unit's own measurement: curves with its serial number, or a test report (serial number in the text) that
+    // does not call its data typical. Otherwise datasheet data: the part's.
+    const target: 'unit' | 'part' = g.serial || (docSerial && !typical) ? 'unit' : 'part';
+    const where = g.charts.map((c) => `p. ${c.page}${c.title ? ` "${c.title}"` : ''}`).join(', ') + (c0.context ? `, "${c0.context}"` : '');
+    const snippet = [...new Set(g.charts.flatMap((c) => [c.context, c.title]).filter(Boolean))].join(' · ') || `chart on p. ${c0.page}`;
+    const tag = `${g.serial ? `_${safeName(g.serial)}` : ''}${temp ? `_${safeName(temp.replace(' ', ''))}` : ''}`;
+    const approx = g.charts.some((c) => c.approximate) ? '; scale from the label positions (no grid lines): approximate' : '';
+    const pts = (s: ChartSeries) => s.points.map(([x, y]) => [round(x * f0), y] as [number, number]);
+    const label = (s: ChartSeries) => s.name ?? s.axis.title ?? 'curve';
+    const extra = (list: ChartSeries[]) => list.map((s) =>
+      (s.dropped ? `; ${label(s)}: ${s.dropped} point${s.dropped > 1 ? 's' : ''} outside the plotted frequency span left out` : '')
+      + (s.clipped ? `; ${label(s)}: ${s.clipped} point${s.clipped > 1 ? 's' : ''} beyond the y-axis range (drawn clipped) kept from the drawing data` : '')).join('');
+    const src = (list: ChartSeries[]) => `${file ? `${file}, ` : ''}${where}; curve${list.length > 1 ? 's' : ''} ${list.map((s) => `"${label(s)}"`).join(', ')} (the plotted points of the vector chart)`;
+    const meta = (list: ChartSeries[]) => [`Read from ${src(list)}`, ...(temp ? [`Measurement temperature: ${temp}`] : []), ...(typical ? ['Typical data of the model (datasheet), not of one unit'] : [])];
+    const rangeOf = (p: [number, number][]) => `${p.length} points, ${round(p[0][0])}–${round(p[p.length - 1][0])} GHz`;
+    const yRange = (p: [number, number][], u: string) => `${round(Math.min(...p.map((q) => q[1])))}–${round(Math.max(...p.map((q) => q[1])))} ${u}`;
+    const filePart = (name: string) => ({ temperature: temp, target, page: c0.page, snippet, value: name });
+
+    // Medians over the band.
+    const inBandOf = (p: [number, number][]) => {
+      const lo = band?.[0] ?? p[0][0], hi = band?.[1] ?? p[p.length - 1][0];
+      return { lo, hi, ys: p.filter(([x]) => x >= lo - 1e-9 && x <= hi + 1e-9).map((q) => q[1]) };
+    };
+    const medianHit = (key: string, what: string, p: [number, number][], tf: (v: number) => number, unit: string) => {
+      if (!has(key)) return;
+      const { lo, hi, ys } = inBandOf(p);
+      if (!ys.length) return;
+      const vs = ys.map(tf);
+      const pd = params.find((x) => x.key === key)!;
+      out.push({
+        field: `param:${key}`, label: pd.label, value: round(Number(median(vs).toPrecision(4))), unit, page: c0.page, snippet,
+        note: `median of the ${what} curve${g.serial ? ` of ${g.serial}` : ''}${temp ? ` at ${temp}` : ''} over ${round(lo)}–${round(hi)} GHz${band ? '' : ' (whole curve)'} (${round(Math.min(...vs))}–${round(Math.max(...vs))} ${unit})${typical ? '; typical data' : ''}${approx}`,
+      });
+    };
+
+    if (amp) {
+      const gs = one('gain'), ns = one('noise');
+      if (gs && nPorts === 2) {
+        const p = pts(gs);
+        out.push({
+          field: 'touchstone', label: FIELD_LABEL.touchstone, ...filePart(`${base}${tag}_gain.s2p`), points: p,
+          note: `${rangeOf(p)}, ${yRange(p, 'dB')}${temp ? ` at ${temp}` : ''}. Only |S21|: phase, S11, S12, S22 are not in the PDF (written as 0)${extra([gs])}${approx}`,
+          data: gainTouchstone(p, meta([gs]).map((m, i) => (i === 0 ? `S21 magnitude from a gain curve. ${m}` : m))),
+        });
+      }
+      if (ns && has('noiseK')) {
+        const p = pts(ns);
+        out.push({
+          field: 'noiseData', label: FIELD_LABEL.noiseData, ...filePart(`${base}${tag}_noise.txt`), target: 'unit', points: p,
+          note: `${rangeOf(p)}, ${yRange(p, 'K')}${temp ? ` at ${temp}` : ''}${extra([ns])}${approx}`,
+          data: formatNoiseData({ fGHz: p.map((q) => q[0]), TK: p.map((q) => q[1]) }, meta([ns])),
+        });
+      }
+      if (gs) medianHit('gainDb', 'gain', pts(gs), (v) => v, 'dB');
+      if (ns) medianHit('noiseK', 'noise', pts(ns), (v) => v, 'K');
+      continue;
+    }
+
+    // Passive non-reciprocal elements: transmission (S21 / insertion loss), isolation (S12), port match (S11).
+    const fw = one('fwd');
+    if (!fw) continue;
+    const rv = one('rev'), rf = one('refl');
+    const fp = pts(fw);
+    // Signs: transmission in dB is ≤ 0 (a curve of positive "insertion loss" is negated); isolation and port match
+    // are stored as S12, S11 ≤ 0 dB (positive "isolation" / "return loss" values are negated).
+    const neg = (p: [number, number][]) => (median(p.map((q) => q[1])) > 0 ? p.map(([x, y]) => [x, -y] as [number, number]) : p);
+    const fwdDb = neg(fp), revDb = rv ? neg(pts(rv)) : undefined, reflDb = rf ? neg(pts(rf)) : undefined;
+    const used = [fw, rv, rf].filter((s): s is ChartSeries => !!s);
+    const missing = [!rv && !reciprocal && 'isolation (S12)', !rf && 'port match (S11)'].filter(Boolean) as string[];
+    const lin = (v: number) => 10 ** (v / 20);
+    const rows = fwdDb.map(([f, t]) => {
+      const T = lin(t), G = reflDb ? lin(interp(reflDb, f)) : 0;
+      const R = revDb ? lin(interp(revDb, f)) : reciprocal ? T : 0;
+      if (circ) return { f, s: [[G, R, T], [T, G, R], [R, T, G]] }; // 1 → 2 → 3 → 1: S21 = S32 = S13 = T, S12 = S23 = S31 = R
+      return { f, s: [[G, R], [T, G]] };
+    });
+    const n = circ ? 3 : 2;
+    const assumptions = [
+      ...(circ ? ['The three ports are assumed alike (circulation 1 → 2 → 3 → 1): S21 = S32 = S13, S12 = S23 = S31, S11 = S22 = S33.'] : ['Both ports are assumed alike: S22 = S11.']),
+      ...(!circ && reciprocal && !rv ? ['Reciprocal element: S12 = S21.'] : []),
+      ...(missing.length ? [`Not in the source, written as 0: ${missing.join(', ')}.`] : []),
+      'Phases are not in the source and are written as 0.',
+      ...(rv || rf ? ['Curves on other frequency points are interpolated linearly onto those of the transmission curve.'] : []),
+    ];
+    out.push({
+      field: 'touchstone', label: n === 3 ? 'S-parameters (3-port, from the curves)' : 'S-parameters (from the curves)', ...filePart(`${base}${tag}_sparams.s${n}p`), points: fwdDb,
+      note: `${rangeOf(fwdDb)}; S21 ${yRange(fwdDb, 'dB')}${revDb ? `, isolation ${yRange(revDb.map(([x, y]) => [x, -y]), 'dB')}` : ''}${reflDb ? `, port match ${yRange(reflDb.map(([x, y]) => [x, -y]), 'dB')}` : ''}${temp ? ` at ${temp}` : ''}. ${assumptions.join(' ')}${extra(used)}${approx}`,
+      data: touchstoneText(n, rows, [...meta(used), ...assumptions]),
+    });
+    medianHit('insertionLossDb', 'transmission', fwdDb, (v) => -v, 'dB');
+    medianHit('attenuationDb', 'transmission', fwdDb, (v) => -v, 'dB');
+    if (revDb) medianHit('isolationDb', 'isolation', revDb, (v) => -v, 'dB');
+    if (reflDb) medianHit('returnLossDb', 'port match', reflDb, (v) => -v, 'dB');
+  }
+  return out;
+}
+
 // ───────────────────────── numeric parameters ─────────────────────────
 
 /** Accepted unit spellings per parameter unit, with the factor to the parameter's unit. Case-sensitive (mK ≠ MK). */
@@ -197,6 +525,9 @@ const SYNONYMS: Record<string, { words: string[]; symbols?: string[] }> = {
   resistanceOhm: { words: ['resistance'] },
   inductanceMH: { words: ['inductance'] },
   addedNoiseQuanta: { words: ['added noise'] },
+  insertionLossDb: { words: ['insertion loss'], symbols: ['IL'] },
+  isolationDb: { words: ['isolation'] },
+  returnLossDb: { words: ['return loss', 'port match', 'input match'], symbols: ['RL'] },
 };
 const BAND_KEYS = ['fMinGHz', 'fMaxGHz'] as const;
 const BAND_LABELS = ['frequency range', 'freq\\.? range', 'operating frequency range', 'operating frequency', 'operating band', 'frequency band', 'bandwidth', 'frequency', 'band'];
@@ -221,7 +552,13 @@ function qualifierNote(q: string): string | undefined {
 
 const NUM = '[-+−]?\\d+(?:\\.\\d+)?';
 
-interface Parsed { values: number[]; unit: string; factor: number; qualifier: string }
+interface Parsed { values: number[]; unit: string; factor: number; qualifier: string; condition?: string }
+
+/** Parameters stored as positive dB (a value read as "−20 dB" is a loss of 20 dB). */
+const POSITIVE_DB = new Set(['attenuationDb', 'couplingDb', 'insertionLossDb', 'isolationDb', 'returnLossDb']);
+
+/** A frequency condition between a label and its value in a table: "Insertion loss   4-8 GHz   0.17   dB". */
+const CONDITION = /^(?:@\s*|at\s+)?(\d+(?:\.\d+)?\s*(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*(?:GHz|MHz)|\d+(?:\.\d+)?\s*(?:GHz|MHz))(?![A-Za-z])/i;
 
 /**
  * The value after a label: optional unit in brackets, qualifier words, then a number (or `range` = two numbers
@@ -234,8 +571,17 @@ function valueAfter(rest: string, units: [string, number][], range: boolean): Pa
   const b = new RegExp(`^\\s*[([]\\s*(${unitAlt})\\s*[)\\]]`).exec(s);
   if (b) { bracket = units.find(([u]) => u === b[1]); s = s.slice(b[0].length); }
   const tryAt = (t: string): Parsed | undefined => {
-    const g = GAP.exec(t)![0];
-    const u = t.slice(g.length);
+    let g = GAP.exec(t)![0];
+    let u = t.slice(g.length);
+    // Skip a frequency condition before a single value (not for ranges: that would be the value itself).
+    let condition: string | undefined;
+    const cm = range ? null : CONDITION.exec(u);
+    if (cm && !units.some(([x]) => /Hz$/.test(x))) {
+      condition = cm[1].replace(/\s+/g, ' ');
+      const g2 = GAP.exec(u.slice(cm[0].length))![0];
+      g += g2;
+      u = u.slice(cm[0].length + g2.length);
+    }
     const unitRe = `\\s*(${unitAlt})(?![A-Za-z])`;
     const m = range
       ? new RegExp(`^(DC|${NUM})(?:\\s*(?:${unitAlt}))?\\s*(?:-|–|—|to|\\.\\.\\.?|…)\\s*(${NUM})(?:${unitRe})?`, 'i').exec(u)
@@ -247,7 +593,7 @@ function valueAfter(rest: string, units: [string, number][], range: boolean): Pa
     // A single value must not be the start of a range ("Gain (dB): 38–42" is not one gain value).
     if (!range && !unitTok && /^\s*(?:-|–|—|to)\s*\d/.test(u.slice(m[0].length))) return undefined;
     const values = range ? [m[1].toUpperCase() === 'DC' ? 0 : num(m[1]), num(m[2])] : [num(m[1])];
-    return { values, unit: unit[0], factor: unit[1], qualifier: g };
+    return { values, unit: unit[0], factor: unit[1], qualifier: g, ...(condition ? { condition } : {}) };
   };
   const direct = tryAt(s);
   if (direct) return direct;
@@ -294,7 +640,8 @@ function paramHits(p: PdfPage, params: ParamDef[]): Hit[] {
         let value = round(v.values[0] * v.factor);
         const notes = [qualifierNote(v.qualifier)];
         if (v.unit !== pd.unit) notes.push(`converted from ${v.values[0]} ${v.unit}`);
-        if ((pd.key === 'attenuationDb' || pd.key === 'couplingDb') && value < 0) { value = -value; notes.push('sign dropped (stored as a positive number)'); }
+        if (v.condition) notes.push(`condition: ${v.condition}`);
+        if (POSITIVE_DB.has(pd.key) && value < 0) { value = -value; notes.push('sign dropped (stored as a positive number)'); }
         out.push({ field: `param:${pd.key}`, label: pd.label, value, unit: pd.unit, note: notes.filter(Boolean).join('; ') || undefined, page: p.page, snippet: snippetOf(line, m.index) });
       }
     }
@@ -324,12 +671,19 @@ export const MAX_PER_FIELD = 6;
  * places: one proposal (the first), with `alsoAt`. Order: serial, model, manufacturer, then parameters in the
  * type's order; within a field, document order.
  */
-export function findProposals(pages: PdfPage[], params: ParamDef[], file?: string): Proposal[] {
+export function findProposals(pages: PdfPage[], params: ParamDef[], file?: string, opts: ChartOptions = {}): Proposal[] {
   const hits: Hit[] = [];
   for (const p of pages) {
-    hits.push(...serialHits(p), ...labelledHits(p, 'model', MODEL_RE, 4, 40), ...labelledHits(p, 'manufacturer', MFR_RE, 6, 60), ...paramHits(p, params));
+    hits.push(
+      ...serialHits(p), ...labelledHits(p, 'model', MODEL_RE, 4, 40), ...titleModelHits(p), ...tableModelHits(p, opts.typeName),
+      ...labelledHits(p, 'manufacturer', MFR_RE, 6, 60), ...webNameHits(p), ...paramHits(p, params), ...titleBandHits(p, params),
+    );
   }
-  const order: FillField[] = ['serial', 'model', 'manufacturer', ...params.map((pd) => `param:${pd.key}` as const)];
+  // Medians of curves over the element's band, else the first band read from the text, else the whole curve.
+  const first = (k: string) => hits.find((h) => h.field === `param:${k}`)?.value as number | undefined;
+  const textBand = first('fMinGHz') !== undefined && first('fMaxGHz') !== undefined ? [first('fMinGHz')!, first('fMaxGHz')!] as [number, number] : undefined;
+  hits.push(...chartHits(pages.flatMap((p) => p.charts ?? []), params, opts.band ?? textBand, file, opts, hits.some((h) => h.field === 'serial')));
+  const order: FillField[] = ['serial', 'model', 'manufacturer', 'touchstone', 'noiseData', ...params.map((pd) => `param:${pd.key}` as const)];
   const out: Proposal[] = [];
   for (const field of order) {
     const seen = new Map<string, Proposal>();
@@ -353,8 +707,16 @@ export const textAmount = (pages: PdfPage[]) => pages.reduce((n, p) => n + p.lin
 
 // ───────────────────────── applying ─────────────────────────
 
+/** Number of ports of Touchstone text, from its first data line (1 + 2N² numbers). */
+function touchstonePorts(text: string): number | undefined {
+  const line = text.split(/\r?\n/).map((l) => l.replace(/!.*$/, '').trim()).find((l) => l && !l.startsWith('#'));
+  const k = line ? line.split(/\s+/).length : 0;
+  const n = Math.round(Math.sqrt((k - 1) / 2));
+  return n >= 1 && 1 + 2 * n * n === k ? n : undefined;
+}
+
 /** A ticked proposal, possibly edited by the user. */
-export interface Choice { field: FillField; value: string | number }
+export interface Choice { field: FillField; value: string | number; data?: string; temperature?: string; target?: 'unit' | 'part' }
 
 /**
  * Check choices before applying: numbers must be finite, text non-empty; one value per field; manufacturer without
@@ -371,8 +733,18 @@ export function checkChoices(setup: Setup, instId: string, choices: Choice[]): s
     if (c.field.startsWith('param:') ? !Number.isFinite(Number(c.value)) || String(c.value).trim() === '' : !String(c.value).trim()) {
       errs.push(`Not a valid value for ${c.field.replace(/^param:/, '')}: "${c.value}".`);
     }
+    if (c.field === 'touchstone' || c.field === 'noiseData') {
+      const name = String(c.value).trim();
+      if (!c.data) errs.push(`No data for ${name}.`);
+      if (/[\\/]/.test(name)) errs.push(`A file name cannot contain / or \\: "${name}".`);
+      const n = c.field === 'touchstone' && c.data ? touchstonePorts(c.data) : undefined;
+      if (n !== undefined && !name.toLowerCase().endsWith(`.s${n}p`)) errs.push(`The S-parameter file name must end in .s${n}p: "${name}".`);
+    }
   }
   const hasPart = !!inst.part && setup.parts.some((p) => p.id === inst.part);
+  if (!hasPart && choices.some((c) => c.field === 'touchstone' && c.target === 'part') && !fields.has('model')) {
+    errs.push('Datasheet S-parameters go to the catalogue part, and this element has none: tick a model too (it creates the part).');
+  }
   if (!hasPart && fields.has('manufacturer') && !fields.has('model')) errs.push('This element has no catalogue part: tick a model too (it creates the part) or untick the manufacturer.');
   return errs;
 }
@@ -412,13 +784,51 @@ export function applyChoices(setup: Setup, instId: string, choices: Choice[], pa
   const toPart = paramsTo === 'part' && !!partId && !!inst.part;
   if (toPart) parts = parts.map((p) => (p.id === partId ? setParams(p) : p));
   const serial = get('serial');
+  // Curves: a unit's measurement goes to the unit (measured.file / noiseFile), datasheet data to its part (touchstone).
+  const files = { ...setup.files };
+  const replaced: string[] = [];
+  const fileChoice = (f: 'touchstone' | 'noiseData') => {
+    const c = get(f);
+    const name = c ? String(c.value).trim() : '';
+    if (!c?.data || !name || /[\\/]/.test(name)) return undefined;
+    if (f === 'touchstone' && c.target === 'part') return partId ? { key: `parts/${partId}/${name}`, c, toPart: true } : undefined;
+    return { key: `measured/${instId}/${name}`, c, toPart: false };
+  };
+  const tsAny = fileChoice('touchstone'), nd = fileChoice('noiseData');
+  const ts = tsAny && !tsAny.toPart ? tsAny : undefined;
+  if (tsAny?.toPart) {
+    files[tsAny.key] = tsAny.c.data!;
+    parts = parts.map((p) => {
+      if (p.id !== partId) return p;
+      if (p.touchstone && p.touchstone !== tsAny.key) replaced.push(p.touchstone);
+      return { ...p, touchstone: tsAny.key };
+    });
+  }
+  if (ts) files[ts.key] = ts.c.data!;
+  if (nd) files[nd.key] = nd.c.data!;
   const components = setup.components.map((c): Instance => {
     if (c.id !== instId) return c;
     let n: Instance = { ...c };
     if (serial && String(serial.value).trim()) n.serial = String(serial.value).trim();
     if (partId && !c.part) n.part = partId;
     if (!toPart) n = setParams(n);
+    if (ts || nd) {
+      const m = { ...(c.measured ?? {}) };
+      if (ts) {
+        if (m.file && m.file !== ts.key) replaced.push(m.file);
+        m.file = ts.key;
+        if (ts.c.temperature) m.temperature = ts.c.temperature;
+      }
+      if (nd) {
+        if (m.noiseFile && m.noiseFile !== nd.key) replaced.push(m.noiseFile);
+        m.noiseFile = nd.key;
+        if (nd.c.temperature && !m.temperature) m.temperature = nd.c.temperature;
+      }
+      n.measured = m;
+    }
     return n;
   });
-  return { ...setup, parts, components };
+  const out: Setup = { ...setup, parts, components, files };
+  for (const k of replaced) if (!fileUsed(out, k)) delete files[k];
+  return out;
 }

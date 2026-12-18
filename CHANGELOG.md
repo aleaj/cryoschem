@@ -3,6 +3,35 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); the setup file format is versioned
 separately (`cryoschem/setup@1`).
 
+## [Unreleased]
+
+### Added
+- **Fill from PDF reads vector charts**: the curves of charts drawn as vector graphics (as spreadsheet-made test reports
+  and datasheets usually are) are read exactly, from the plotted points in the PDF, not traced from pixels. Axes come
+  from the tick labels snapped to the grid lines; curves are named from the legend (colour and dash pattern, so solid,
+  dotted and dashed curves of one colour are told apart); with two y axes each curve goes to the axis whose title names
+  it; the temperature comes from the legend ("@3K"), chart title or heading ("Tamb=5 K"). Works for any vendor; image-only
+  plots give nothing. From the curves the dialog proposes, coldest measurement first:
+  - amplifiers: a Touchstone file with |S21| from the gain curve (other S-parameters written as 0 and said so in the
+    file), **measured noise temperature vs frequency** from the noise curve, and the median gain and noise temperature
+    over the band;
+  - isolators, attenuators, filters and other 2-ports: a 2-port file from transmission (S21 / insertion loss), isolation
+    (S12) and port match (S11) curves (reciprocal elements: S12 = S21); circulators: a 3-port file, ports assumed alike;
+    plus the median insertion loss, isolation, return loss or attenuation.
+  A test report's curves go to the unit; typical datasheet curves go to the part; curves labelled with the unit's serial
+  number (e.g. one of ten units in a plot) go to the unit. A preview of each curve is shown.
+- Fill from PDF also reads unlabelled title lines (model before "s/n", the manufacturer whose name matches the web
+  address, a frequency range at the start of a title), a model from a table row that names the element type, and table
+  values after a frequency condition ("Insertion loss   4-8 GHz   0.17   dB"). Each is marked as not labelled.
+- **Measured noise data** of a unit (`measured.noiseFile`): used by the added-noise simulation inside its frequency range;
+  shown with a plot in the inspector.
+- Circulator and isolators: parameters **Insertion loss**, **Isolation**, **Return loss**, used by the generic simulation
+  model when set (unset: the previous assumed values).
+
+### Changed
+- `measured.file` is optional (a unit can have noise data only). S-parameters that are exactly 0 throughout (not in the
+  data) are not drawn in the inspector plot.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added
