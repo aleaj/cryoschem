@@ -38,7 +38,7 @@ export async function startServer(o: ServerOptions): Promise<void> {
       let path: string;
       try { path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname); } catch { res.statusCode = 400; res.end('Bad request'); return; }
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.statusCode = 405; res.end('Method not allowed'); return; }
-      if (path.includes('\0') || path.split('/').includes('..')) { res.statusCode = 400; res.end('Bad request'); return; }
+      if (path.includes('\0') || path.includes('\\') || path.split('/').includes('..')) { res.statusCode = 400; res.end('Bad request'); return; }
       if (path.endsWith('/')) path += 'index.html';
       const body = await o.files(path);
       if (!body) { res.statusCode = 404; res.end('Not found'); return; }

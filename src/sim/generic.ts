@@ -11,8 +11,14 @@ import { loadFile } from './models';
 import { sAt } from './network';
 import type { Network } from './touchstone';
 
-/** Default return loss of every port (−20 dB) as a reflection coefficient. */
-export const GAMMA0 = 0.1;
+/**
+ * Default reflection coefficient of every port of a generic model and of the loads on unconnected ports: 0, i.e.
+ * matched (no impedance mismatch assumed). Reflections come only from data (Touchstone), parameters (e.g. return loss
+ * of an isolator), open sample ports and filter stop bands.
+ */
+export const GAMMA0 = 0;
+/** Return loss text of a reflection coefficient, e.g. "matched" or "−20 dB return loss". */
+export const returnLossText = (gamma: number) => (gamma > 0 ? `${round1(20 * Math.log10(gamma))} dB return loss` : 'matched');
 /** Transmission of a nominally lossless element with |S_ii| = GAMMA0 (keeps it passive: |S11|² + |S21|² = 1). */
 const T0 = Math.sqrt(1 - GAMMA0 * GAMMA0);
 export const SWITCH_OFF_DB = -60;
@@ -95,18 +101,25 @@ export function parseThrough(text: string, ports: string[]): { pairs: [string, s
 
 /**
  * In-band figures of a circulator / isolator from its parameters (positive dB), else the assumed generic values:
- * insertion loss 0 dB, isolation −ISOLATION_DB per junction, return loss −20·log10(GAMMA0).
+ * insertion loss 0 dB, isolation −ISOLATION_DB per junction, port reflection GAMMA0 (rl in dB, Infinity = matched).
  */
 function nonRecip(p: Record<string, unknown>, junctions: number): { il: number; iso: number; rl: number; notes: string[] } {
   const il = num(p.insertionLossDb), iso = num(p.isolationDb), rl = num(p.returnLossDb);
   const notes = [
     ...(il === undefined ? ['insertion loss not set: 0 dB assumed'] : []),
     ...(iso === undefined ? [`isolation not set: ${-ISOLATION_DB * junctions} dB assumed`] : []),
-    ...(rl === undefined ? [`return loss not set: ${round1(-20 * Math.log10(GAMMA0))} dB assumed`] : []),
+    ...(rl === undefined ? [`return loss not set: ${GAMMA0 > 0 ? `${round1(-20 * Math.log10(GAMMA0))} dB` : 'matched'} assumed`] : []),
   ];
-  return { il: Math.max(0, il ?? 0), iso: Math.max(0, iso ?? -ISOLATION_DB * junctions), rl: Math.max(0.01, rl ?? -20 * Math.log10(GAMMA0)), notes };
+  return { il: Math.max(0, il ?? 0), iso: Math.max(0, iso ?? -ISOLATION_DB * junctions), rl: Math.max(0.01, rl ?? (GAMMA0 > 0 ? -20 * Math.log10(GAMMA0) : Infinity)), notes };
 }
 const round1 = (v: number) => Math.round(v * 10) / 10;
+/** "0 dB" or "−0.2 dB" (never "−0 dB"). */
+const lossText = (db: number) => (db > 0 ? `−${db} dB` : '0 dB');
+
+/** Amplifying element: its type's simulation model is an amplifier (also when the gain parameter is blank). */
+function isAmplifier(inst: Instance, setup: Setup, rfPorts: string[]): boolean | undefined {
+  return genericModel(inst, setup, rfPorts)?.active || typeOf(inst.type, setup)?.sim.kind === 'amplifier' || undefined;
+}
 
 /** Generic model by component type; undefined when the type has none (or a required parameter is blank). */
 function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementModel | undefined {
@@ -148,7 +161,7 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
       return flat2(`Eccosorb −${ECCOSORB_DB} dB, flat (placeholder)`, () => -ECCOSORB_DB, () => -ECCOSORB_DB, ['loss is a placeholder (0.1 dB at all frequencies)']);
     case 'isolator': case 'isolator2': {
       const nr = nonRecip(p, t.id === 'isolator2' ? 2 : 1);
-      return flat2(`isolator −${nr.il} dB / −${nr.iso} dB reverse, |S11| −${nr.rl} dB`, () => -nr.il, (f) => bandTaper(-nr.iso, f, fMin, fMax), [bandNote, ...nr.notes], false, db(-nr.rl));
+      return flat2(`isolator ${lossText(nr.il)} / −${nr.iso} dB reverse, ${Number.isFinite(nr.rl) ? `|S11| −${nr.rl} dB` : 'matched'}`, () => -nr.il, (f) => bandTaper(-nr.iso, f, fMin, fMax), [bandNote, ...nr.notes], false, db(-nr.rl));
     }
     case 'hemt': case 'rtamp': case 'paramp': {
       const g = num(p.gainDb);
@@ -178,7 +191,7 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
       const nr = nonRecip(p, 1);
       const g0 = db(-nr.rl);
       return {
-        ...base, label: `generic: circulator 1→2→3→1, −${nr.il} dB / −${nr.iso} dB isolation, |S11| −${nr.rl} dB`, notes: [bandNote, ...nr.notes, 'kept passive: where isolation tapers, transmission is reduced so no port gives out more power than goes in'],
+        ...base, label: `generic: circulator 1→2→3→1, ${lossText(nr.il)} / −${nr.iso} dB isolation, ${Number.isFinite(nr.rl) ? `|S11| −${nr.rl} dB` : 'matched'}`, notes: [bandNote, ...nr.notes, 'kept passive: where isolation tapers, transmission is reduced so no port gives out more power than goes in'],
         at: (f) => {
           const m = matrix(rfPorts.length, g0);
           // Passive: per input port |S11|² + |fwd|² + |rev|² ≤ 1. Scale fwd and rev down together when needed (in band by
@@ -197,8 +210,10 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
       };
     }
     case 'coupler': {
-      const C = num(p.couplingDb);
-      if (C === undefined) return undefined;
+      // Coupling as a positive number of dB; "−20" (as often written) means the same 20 dB.
+      const C0 = num(p.couplingDb);
+      if (C0 === undefined) return undefined;
+      const C = Math.abs(C0);
       const [iIn, iOut, iCpl, iIso] = ['in', 'out', 'cpl', 'iso'].map(idx);
       if ([iIn, iOut, iCpl, iIso].some((i) => i < 0)) return undefined;
       // Passive: |S11|² + through² + coupled² + leak² ≤ 1 per port (scaled down together, by ≈ 0.04 dB).
@@ -226,7 +241,7 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
         ...base,
         label: `generic: sample, ${pairs.length ? `through ${pairs.map(([a, b]) => `${a}–${b}`).join(', ')}, other ports open` : 'all ports open (reflective)'}`,
         notes: [
-          ...(pairs.length ? ['through connections ideal (0 dB, −20 dB return loss)'] : ['no through connections set (parameter "Through connections")']),
+          ...(pairs.length ? [`through connections ideal (0 dB, ${returnLossText(GAMMA0)})`] : ['no through connections set (parameter "Through connections")']),
           ...errors,
         ],
         groups: [...pairs, ...rfPorts.filter((x) => !paired.has(x)).map((x) => [x])],
@@ -266,10 +281,10 @@ function genericModel(inst: Instance, setup: Setup, rfPorts: string[]): ElementM
       };
     }
     case 'rfthermometer':
-      return { ...base, label: `generic: heated 50 Ω load, ${20 * Math.log10(GAMMA0)} dB return loss`,
+      return { ...base, label: `generic: heated 50 Ω load, ${returnLossText(GAMMA0)}`,
         notes: ['load temperature not used by the simulation'], at: () => matrix(rfPorts.length) };
     case 'termination':
-      return { ...base, label: `generic: 50 Ω load, ${20 * Math.log10(GAMMA0)} dB return loss`, notes: [], at: () => matrix(rfPorts.length) };
+      return { ...base, label: `generic: 50 Ω load, ${returnLossText(GAMMA0)}`, notes: [], at: () => matrix(rfPorts.length) };
   }
   // Custom types: their declared simple model.
   switch (t.sim.kind) {
@@ -311,7 +326,7 @@ export function elementModel(inst: Instance, setup: Setup): ElementModel | undef
     const r = loadFile(setup, inst.measured.file);
     if (!('error' in r)) {
       const m = dataModel(inst, setup, rf, r, 'measured', `${inst.measured.file}${inst.measured.temperature ? ` @ ${inst.measured.temperature}` : ''}`);
-      return { ...m, active: genericModel(inst, setup, rf)?.active };
+      return { ...m, active: isAmplifier(inst, setup, rf) };
     }
   }
   const part = partOf(inst, setup);
@@ -319,7 +334,7 @@ export function elementModel(inst: Instance, setup: Setup): ElementModel | undef
     const r = loadFile(setup, part.touchstone);
     if (!('error' in r)) {
       const m = dataModel(inst, setup, rf, r, 'vendor', part.touchstone);
-      return { ...m, active: genericModel(inst, setup, rf)?.active };
+      return { ...m, active: isAmplifier(inst, setup, rf) };
     }
   }
   return genericModel(inst, setup, rf);

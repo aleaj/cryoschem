@@ -174,8 +174,8 @@ export function Palette({ setup, update }: Props) {
         <div className="pal-actions">
           <button className="sm" onClick={() => setEditing(newDraft(setup))} title="Define a new component type"><Icon name="plus" size={14} />New type</button>
           <button className="sm" onClick={doImport} title="Merge custom types, parts, cables and category colours from a component library or setup file (.json)"><Icon name="import" size={14} />Import</button>
-          <button className="sm" onClick={doExport} disabled={!nCustom}
-            title={nCustom ? 'Download the custom types, their parts, all cable parts and the colours of their categories as components.json' : 'No custom types in this setup to export'}><Icon name="export" size={14} />Export</button>
+          {nCustom > 0 && <button className="sm" onClick={doExport}
+            title={nCustom ? 'Download the custom types, their parts, all cable parts and the colours of their categories as components.json' : 'No custom types in this setup to export'}><Icon name="export" size={14} />Export</button>}
         </div>
         <label className="pal-search">
           <Icon name="search" size={14} />
@@ -202,7 +202,7 @@ export function Palette({ setup, update }: Props) {
               <div className="pcat-head" onContextMenu={(e) => openGroupMenu(e, cat)}>
                 <button className="pcat-toggle" onClick={() => toggle(cat)} aria-expanded={open} title={open ? 'Collapse' : 'Expand'} disabled={!!q}>
                   <Icon name="chevron" size={12} className="icon chev" />
-                  <span className={`chip${color ? '' : ' none'}`} style={color ? { background: color } : undefined} />
+                  {color && <span className="chip" style={{ background: color }} />}
                   <span className="pcat-name">{cat}</span>
                   <span className="pcat-count">{items.length}</span>
                 </button>

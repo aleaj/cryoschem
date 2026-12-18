@@ -92,11 +92,11 @@ datasheets; uninstalling keeps your data.
 
 Without installing: `cryoschem-windows-x64.exe` in the release is the same app as one portable file.
 
-Then click **Example** in the toolbar to load the example setup, or start from **New**.
+Then click **More ▾ → Load example** in the toolbar to load the example setup, or start from **New**.
 
 - **Where your PDFs go**: in `Documents/CryoSchem/datasheets` (`~/CryoSchem` without a Documents folder). To keep
   everything next to the app instead (e.g. on a USB stick or a lab drive), create a folder `datasheets` beside it. The
-  folder can be changed in the app (**Datasheets…**).
+  folder can be changed in the app (**More ▾ → Datasheets folder…**).
 - Options: `--port 5190`, `--no-open`, `--datasheets <folder>`, `--version`. The app listens on 127.0.0.1 only
   (this computer).
 - **Single HTML file**: `cryoschem-web.html` in the release is the web demo as one file, for offline use without the
@@ -217,7 +217,7 @@ datasheets/
   units/<unit-id>/<file>.pdf    document of one physical unit (e.g. a calibration report)
 ```
 - **Where the folder is**: `Documents/CryoSchem/datasheets` for the app (or `datasheets` next to it, if that exists),
-  `./datasheets` in the project when run from source. Change it with **Datasheets…** in the toolbar,
+  `./datasheets` in the project when run from source. Change it with **More ▾ → Datasheets folder…** in the toolbar,
   e.g. a shared lab drive `\\server\lab\datasheets` or `D:\lab\datasheets`. The choice is saved in
   `cryoschem.config.json` (local, not in git; see `cryoschem.config.example.json`). The environment variable
   `CRYOSCHEM_DATASHEETS` or `--datasheets <folder>` overrides it. Existing files are not moved when the
@@ -239,7 +239,7 @@ datasheets/
   autosaved in the browser and restored on reload (shared by all tabs
   of the same browser: the last write wins).
 - Attached Touchstone (`.sNp`) files are currently embedded in the JSON; PDFs are not (see above).
-- **Set baseline** highlights every change made afterwards; **Compare…** diffs against a saved setup file. Layout-only
+- **Baseline** highlights every change made afterwards; **Compare…** diffs against a saved setup file. Layout-only
   changes (moves, tidy, rotation, tags) are not counted as hardware changes.
 - `src/examples/example.json` is the example setup: an illustrative fridge with generic placeholder parts.
 

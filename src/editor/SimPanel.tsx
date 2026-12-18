@@ -21,6 +21,9 @@ const fmtN = (n: number) => (!Number.isFinite(n) ? '∞' : n === 0 ? '0' : n >= 
 const fmtV = (v: number) => (!Number.isFinite(v) ? String(v) : Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(2) : v.toFixed(2));
 const fmtT = (K: number) => (K >= 1 ? `${+K.toPrecision(3)} K` : `${+(K * 1000).toPrecision(3)} mK`);
 
+/** Tick label: plain for ordinary numbers, 2e11-style for very large or small ones. */
+const fmtTick = (t: number) => (t !== 0 && (Math.abs(t) >= 1e5 || Math.abs(t) < 1e-3) ? t.toExponential(1).replace(/\.0e/, 'e').replace('e+', 'e') : String(t));
+
 function niceTicks(lo: number, hi: number, n = 6): number[] {
   const span = hi - lo || 1, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
   const step = [1, 2, 5, 10].map((k) => k * mag).find((s) => s >= step0) ?? 10 * mag;
@@ -117,8 +120,8 @@ function Plot({ x, series, unit, floor, title }: { x: number[]; series: Series[]
         onDoubleClick={() => setZoom(null)} style={{ cursor: 'crosshair', userSelect: 'none' }}>
         <rect x={0} y={0} width={W} height={H} fill="#ffffff" />
         <defs><clipPath id={clipId}><rect x={M.l} y={M.t} width={pw} height={ph} /></clipPath></defs>
-        {niceTicks(y0, y1).map((t) => <g key={`y${t}`}><line x1={M.l} x2={W - M.r} y1={py(t)} y2={py(t)} stroke={gridC} /><text x={M.l - 5} y={py(t) + 3.5} textAnchor="end" fill={textC}>{t}</text></g>)}
-        {niceTicks(x0, x1, 8).map((t) => <g key={`x${t}`}><line x1={px(t)} x2={px(t)} y1={M.t} y2={H - M.b} stroke={gridC} /><text x={px(t)} y={H - M.b + 14} textAnchor="middle" fill={textC}>{t}</text></g>)}
+        {niceTicks(y0, y1).map((t) => <g key={`y${t}`}><line x1={M.l} x2={W - M.r} y1={py(t)} y2={py(t)} stroke={gridC} /><text x={M.l - 5} y={py(t) + 3.5} textAnchor="end" fill={textC}>{fmtTick(t)}</text></g>)}
+        {niceTicks(x0, x1, 8).map((t) => <g key={`x${t}`}><line x1={px(t)} x2={px(t)} y1={M.t} y2={H - M.b} stroke={gridC} /><text x={px(t)} y={H - M.b + 14} textAnchor="middle" fill={textC}>{fmtTick(t)}</text></g>)}
         <rect x={M.l} y={M.t} width={pw} height={ph} fill="none" stroke="#cbd5e1" />
         <text x={W - M.r} y={H - 3} textAnchor="end" fill={textC} fontWeight={600}>f (GHz)</text>
         <text x={4} y={12} fill={textC} fontWeight={600}>{title ? `${title} — ${unit}` : unit}</text>
@@ -163,7 +166,7 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
 
   const f0 = parseFrequency(fFrom), f1 = parseFrequency(fTo), np = Math.round(Number(points));
   const gridError = f0 === undefined || f1 === undefined ? 'Frequencies: e.g. "0.1 MHz", "20 GHz".'
-    : !(f1 > f0) ? 'The end frequency must be above the start.' : !(np >= 2 && np <= 20001) ? 'Points: 2 … 20001.' : undefined;
+    : !(f0 > 0) ? 'The start frequency must be above 0 (thermal photon numbers diverge at 0 Hz).' : !(f1 > f0) ? 'The end frequency must be above the start.' : !(np >= 2 && np <= 20001) ? 'Points: 2 … 20001.' : undefined;
   const freq = useMemo(() => (gridError ? [] : linGrid(f0!, f1!, np)), [gridError, f0, f1, np]);
 
   const built = useMemo((): { net: SimNetwork; path?: LinePath; pathError?: string } | { error: string } => {
@@ -228,8 +231,6 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
         <label>from <input value={fFrom} onChange={(e) => setFFrom(e.target.value)} size={8} /></label>
         <label>to <input value={fTo} onChange={(e) => setFTo(e.target.value)} size={8} /></label>
         <label>points <input value={points} onChange={(e) => setPoints(e.target.value)} size={5} /></label>
-        <label title={`Wires without a cable length are taken as 0 length. On: give them random phases instead and show the average over ${DRAWS} draws and the min/max band`}>
-          <input type="checkbox" checked={ripple} onChange={(e) => setRipple(e.target.checked)} />ripple band</label>
         {progress !== null && <span className="muted">computing {Math.round(progress * 100)} %</span>}
         <span className="grow" />
         <nav className="sim-tabs">
@@ -249,7 +250,9 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
           <>
             <div className="sim-toggles">
               {KEYS.map((k) => <label key={k} style={{ color: COLORS[k] }}><input type="checkbox" checked={on.has(k)} onChange={() => setOn((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; })} />|S{k}|</label>)}
-              <span className="muted">1 = start, 2 = end. {result.band ? `Curve: average over ${result.draws} random phases of the wires without length (power); band: min/max.` : 'Wires without a length taken as 0 length: single solution.'}</span>
+              <label title={`Wires without a cable length are taken as 0 length. On: give them random phases instead and show the average over ${DRAWS} draws and the min/max band`}>
+                <input type="checkbox" checked={ripple} onChange={(e) => setRipple(e.target.checked)} />ripple band</label>
+              <span className="muted">1 = start, 2 = end.{result.band ? ` Curve: average over ${result.draws} random phases of the wires without length (power); band: min/max.` : ''}</span>
             </div>
             <Plot x={result.freqHz} unit="dB" title={`${portName(start)} → ${portName(end)}`} floor={-120}
               series={KEYS.filter((k) => on.has(k)).map((k) => ({ key: k, name: `|S${k}|`, color: COLORS[k], y: result.mag[k], band: result.band?.[k] }))} />
@@ -327,7 +330,7 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
             {warnings.length > 0 && <><h4>Warnings</h4><ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul></>}
             <h4>Assumptions (docs/SIMULATION.md)</h4>
             <ul className="muted">
-              <li>Every element port: −20 dB return loss; every wire (connector pair): 0.1 dB loss. Unconnected ports, ports with a 50 Ω termination on them and unmodelled elements (e.g. RT instruments): loads with −20 dB return loss. Samples: ports open unless joined by "Through connections (simulation)".</li>
+              <li>Every element port: matched (no impedance mismatch; reflections only from Touchstone data, a return-loss parameter, open sample ports and filter stop bands); every wire (connector pair): 0.1 dB loss. Unconnected ports, ports with a 50 Ω termination on them and unmodelled elements (e.g. RT instruments): matched loads. Samples: ports open unless joined by "Through connections (simulation)".</li>
               <li>Generic models: attenuators flat; isolator −20 dB, dual-junction −40 dB reverse; circulator 0 dB / −20 dB; coupler directivity 20 dB; switch −60 dB to other throws; amplifiers −40 dB reverse; low-pass and band-pass ideal: 0 dB in band, −60 dB outside; Eccosorb 0.1 dB (placeholder); thermometer on an RF line: ideal thru. Outside a part's band, isolation and gain fall to 0 dB within one octave.</li>
               <li>Cable loss: COAX CO. catalogue 2022 (300 K and 4 K; linear in T between); half of each cable at each end's stage temperature. Phase from the length with v ≈ 0.70 c; wires without a length are 0 length (optional ripple band: random phases).</li>
               <li>Line temperature: elements at their stage temperature, matched (reflections ignored), passive. Measured or vendor data replace the generic model of an element.</li>

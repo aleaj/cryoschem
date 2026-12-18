@@ -1,5 +1,5 @@
 import {
-  Background, BackgroundVariant, ConnectionMode, MiniMap, Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore,
+  Background, BackgroundVariant, ConnectionMode, MiniMap, Panel, ReactFlow, ReactFlowProvider, useNodesInitialized, useReactFlow, useViewportStore,
   type Connection as RFConnection, type Edge, type FinalConnectionState, type Node, type OnNodesChange,
 } from '@xyflow/react';
 import '@xyflow/react/style.css';
@@ -9,6 +9,7 @@ import { exampleSetup } from './examples/example';
 import { ContextMenu, type MenuState } from './editor/ContextMenu';
 import { Logo } from './editor/Logo';
 import { DcLoomsButton } from './editor/DcLoomsButton';
+import { MoreMenu } from './editor/MoreMenu';
 import { Inspector, type Selection } from './editor/Inspector';
 import { Icon } from './editor/icons';
 import { EditContext, nodeTypes, type ComponentNodeData } from './editor/nodes';
@@ -317,13 +318,20 @@ function Editor({ initial }: { initial: Setup }) {
     fitPending.current = true;
     setTimeout(() => { fitPending.current = false; }, 500);
   }, []);
+  // Wait until React Flow has measured the nodes: fitting earlier uses partial bounds (e.g. zoomed onto one element).
+  const nodesReady = useNodesInitialized();
   useEffect(() => {
-    if (!fitPending.current) return;
+    if (!fitPending.current || (nNodes.current && !nodesReady)) return;
     fitPending.current = false;
     setTimeout(() => fitAll(), 60);
-  }, [rfNodes, fitAll]);
-  // The editor mounts once the autosave has been read (async); fit the restored setup explicitly.
-  useEffect(() => { fitSoon(); }, [fitSoon]);
+  }, [rfNodes, nodesReady, fitAll]);
+  // The editor mounts once the autosave has been read (async); fit the restored setup once its nodes are measured.
+  const firstFit = useRef(false);
+  useEffect(() => {
+    if (firstFit.current || (nNodes.current && !nodesReady)) return;
+    firstFit.current = true;
+    setTimeout(() => fitAll(), 60);
+  }, [nodesReady, fitAll]);
   const zoomPct = useViewportStore((s) => Math.round(s.transform[2] * 100));
   const [ui, setUi] = useState(loadUi);
   useEffect(() => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }, [ui]);
@@ -811,8 +819,10 @@ function Editor({ initial }: { initial: Setup }) {
             title={file?.handle ? `Save to ${file.name} (Ctrl+S)` : canSaveToFile() ? 'Save the setup as a JSON file (Ctrl+S); asks for name and folder the first time' : 'Download the setup as JSON (Ctrl+S)'}>
             <Icon name="save" />Save</button>
           <button className="tbtn" onClick={() => void saveAsFile()} title="Save under a new name or in another folder (Ctrl+Shift+S)"><Icon name="save" />Save as…</button>
-          <button className="tbtn" onClick={loadExample} title="Load the example setup"><Icon name="example" />Example</button>
-          <button className="tbtn" onClick={() => setFolderOpen(true)} title="Where attached PDFs (datasheets) are stored on this PC; can be changed"><Icon name="open" />Datasheets…</button>
+          <MoreMenu items={[
+            { label: <><Icon name="example" />Load example</>, title: 'Load the example setup', onClick: loadExample },
+            { label: <><Icon name="open" />Datasheets folder…</>, title: 'Where attached PDFs (datasheets) are stored on this PC; can be changed', onClick: () => setFolderOpen(true) },
+          ]} />
         </nav>
         <nav className="tgroup" aria-label="Edit">
           <button className="tbtn icon-only" onClick={undo} disabled={!hist.past.length} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
@@ -824,8 +834,7 @@ function Editor({ initial }: { initial: Setup }) {
           <DcLoomsButton onInsert={insertLooms} />
         </nav>
         <nav className="tgroup" aria-label="Versions">
-          <span className="tlabel">Versions</span>
-          <button className="tbtn" onClick={() => setBaseline({ name: `snapshot ${new Date().toLocaleTimeString()}`, setup })} title="Changes made from now on are highlighted"><Icon name="baseline" />Set baseline</button>
+          <button className="tbtn" onClick={() => setBaseline({ name: `snapshot ${new Date().toLocaleTimeString()}`, setup })} title="Set baseline: changes made from now on are highlighted"><Icon name="baseline" />Baseline</button>
           <button className="tbtn" onClick={() => openSetup(true)} title="Highlight differences against a saved setup file"><Icon name="compare" />Compare…</button>
           {baseline && <span className="compare-chip" title={`Comparing with ${baseline.name}`}>vs. {baseline.name}
             <button onClick={() => setBaseline(null)} title="Clear compare" aria-label="Clear compare"><Icon name="clear" size={12} /></button></span>}
@@ -920,14 +929,12 @@ function Editor({ initial }: { initial: Setup }) {
         {orphanIds.size > 0 && <span className="warn" title="Wires to a port that no longer exists; listed in the setup inspector">{orphanIds.size} orphaned</span>}
         <span>{setup.stages.length} stages</span>
         {(setup.customTypes?.length ?? 0) > 0 && <span>{setup.customTypes!.length} custom type{setup.customTypes!.length === 1 ? '' : 's'}</span>}
-        {diff && <span className="diffnote">comparing with {baseline?.name}</span>}
         <span className="grow" />
         {file && <span className={dirty ? 'warn' : undefined} title={file.handle ? 'Save (Ctrl+S) writes to this file' : 'Downloaded under this name; Save downloads again'}>
           {file.name}{dirty ? ' · unsaved changes' : ' · saved'}</span>}
         {file?.handle && <span className={live?.error || live?.errors ? 'warn' : 'live'}
           title={`Live: changes made to ${file.name} on disk (e.g. by an agent) appear here within a second, as one undo step.${live ? ` Last change from disk: ${live.at.toLocaleTimeString()}.` : ''}${live?.errors ? ' The file has errors: run npm run check on it.' : ''}`}>
           {live?.error ? `● file on disk ${live.error}` : `● live${live ? ` · reloaded ${live.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}${live?.errors ? ` · ${live.errors} error${live.errors > 1 ? 's' : ''}` : ''}`}</span>}
-        <span>zoom {zoomPct} %</span>
         <span className={saved && !saved.ok ? 'warn' : undefined}
           title={`The current setup is kept in this browser's storage (${saved?.where === 'localstorage' ? 'localStorage: IndexedDB unavailable' : 'IndexedDB'}) and restored on reload. Use Save to keep a file.${saved ? ` Size ${formatBytes(saved.bytes)}.` : ''}`}>
           {saved ? (saved.ok ? `Autosaved ${saved.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : `Autosave failed (${saved.error ?? 'browser storage full or unavailable'}) — use Save`) : 'Autosave'}

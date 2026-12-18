@@ -31,6 +31,36 @@ separately (`cryoschem/setup@1`).
 ### Changed
 - `measured.file` is optional (a unit can have noise data only). S-parameters that are exactly 0 throughout (not in the
   data) are not drawn in the inspector plot.
+- Simulation: generic models are **matched** by default (no impedance mismatch). Before, every port without data
+  was assumed at −20 dB return loss, which gave large ripple in |S11|/|S22| set by that assumption alone. Reflections
+  now come only from Touchstone data, a *Return loss* parameter (isolator, circulator), open sample ports and filter
+  stop bands.
+- Simpler interface: the toolbar fits on one row (Example and the datasheets folder are under **More ▾**; "Set
+  baseline" is now **Baseline**); the inspector shows the parameters before datasheets and ports, the Ports section
+  starts collapsed, long help texts became tooltips, the type name is no longer repeated in the header; the ripple
+  band toggle is in the S-parameters tab; duplicate readouts (zoom and compare in the status bar, a second
+  "Delete connection" button, the palette's disabled Export) are gone.
+
+### Fixed
+- The diagram is fitted in view on load once its elements are measured (it could open zoomed onto one element or
+  show only part of the setup).
+- Compare shows changed parameters by name and unit ("Attenuation: 20 dB → 23 dB") instead of JSON.
+- Plot axes with very large or small values use exponents (6e11 instead of 600000000000); no "−0 dB" in model labels.
+- Collapsed inspector sections are remembered by their full name (the old key dropped everything after the first "s").
+- Datasheet server: `GET /api/datasheets/<file>` sent the PDF's size as Content-Length with a short JSON body, which broke
+  the HTTP connection; the PDF size is now in `X-Bytes`. The static server also refuses backslashes in paths.
+- Simulation: with start and end not joined (e.g. an open sample) and a line terminal's bottom port picked, each end now
+  looks down its line instead of into the unwired RT port; an amplifier with Touchstone data but no gain parameter
+  counts as an amplifier in the noise cascade; a coupling entered as "−20 dB" means 20 dB; an opaque element
+  (|S21| = 0) no longer gives NaN shares; the start frequency must be above 0 Hz.
+- Fill from PDF: a curve with a vertical step (two vertices at one frequency) gave noise data and Touchstone files
+  with repeated frequencies; such vertices are merged. Values for "the part" go to a part created in the same step.
+- Compare: an edit of a catalogue part (model, values, vendor data) marks every element using it; empty values
+  (`flip: false`, `params: {}`) count as absent.
+- `npm run check` reports a missing or unreadable part Touchstone file, an unreadable measured file and duplicate tag ids.
+- Touchstone files with an incomplete last point, unsorted 2-port data, infinite values or a non-numeric `R` are rejected.
+- Component libraries include the vendor Touchstone files of their parts; a reference without data is dropped on import.
+- Custom SVG symbols: values with a backslash (CSS escapes) are dropped, so `url(` cannot be spelled past the filter.
 
 ## [1.1.0] - 2026-12-15
 

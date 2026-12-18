@@ -6,7 +6,7 @@
  *   GET  /api/datasheets                 -> {ok, root, source, locked, defaultRoot, maxBytes}  (capability probe + folder)
  *   PUT|POST /api/datasheets-config      -> body {folder: "<absolute path>" | null}: change the datasheets folder
  *                                           (validated: absolute, exists or creatable, writable; saved in cryoschem.config.json)
- *   HEAD /api/datasheets/<rel>           -> 200 with X-Sha256 + Content-Length, or 404
+ *   HEAD /api/datasheets/<rel>           -> 200 with X-Sha256 + X-Bytes (PDF size), or 404
  *   PUT|POST /api/datasheets/<rel>       -> body = the PDF. 201 created, 200 identical file already there,
  *                                           409 a different file has that name, 400/413/415 invalid.
  *                                           JSON reply {path, bytes, sha256, existed}. Never overwrites.
@@ -128,16 +128,20 @@ export function datasheetHandler(store: DatasheetStore) {
         const st = await stat(abs).catch(() => undefined);
         if (!st?.isFile() || !(await startsWithPdf(abs))) { json(res, 404, { error: `file not found: ${rel}` }); return; }
         res.statusCode = 200;
-        res.setHeader('Content-Length', String(st.size));
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         if (r.route === 'api') {
+          // The API answers with JSON: Content-Length is the JSON's (HEAD as GET); the PDF size is in X-Bytes and the body.
+          const body = Buffer.from(JSON.stringify({ path: rel, bytes: st.size }));
           res.setHeader('X-Sha256', await sha256Of(abs, st.size, st.mtimeMs));
+          res.setHeader('X-Bytes', String(st.size));
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Length', String(body.byteLength));
           if (method === 'HEAD') { res.end(); return; }
-          res.end(JSON.stringify({ path: rel, bytes: st.size }));
+          res.end(body);
           return;
         }
+        res.setHeader('Content-Length', String(st.size));
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(rel.split('/').pop()!)}`);
         if (method === 'HEAD') { res.end(); return; }

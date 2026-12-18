@@ -47,6 +47,19 @@ describe('title lines (unlabelled)', () => {
   });
 });
 
+describe('curves with a vertical step', () => {
+  it('merges vertices at one frequency, so files have strictly increasing frequencies', () => {
+    const step = (ax: ChartAxis, ys: [number, number][]): ChartSeries => ({ name: ax.title, color: '#000000', axis: ax, points: ys, dropped: 0, clipped: 0 });
+    const xs: [number, number][] = [[4, 1], [4.5, 1.2], [5, 1.4], [5, 1.6], [5.5, 1.8], [6, 2], [6.5, 2.2], [7, 2.4], [8, 2.6]];
+    const c = chart([step(axis('Gain [dB]', 'dB'), xs.map(([x, y]) => [x, 30 + y])), step(axis('Noise [K]', 'K', 'right'), xs)], { tempK: 4 });
+    const ps = findProposals([page(['XYZ-AMP s/n 12AB']), page([], [c], 2)], TYPE_BY_ID.hemt.params ?? [], 'r.pdf', { typeId: 'hemt', rfPorts: 2 });
+    const nd = get(ps, 'noiseData')[0];
+    expect(parseNoiseData(nd.data!).fGHz).toEqual([4, 4.5, 5, 5.5, 6, 6.5, 7, 8]);
+    expect(nd.points!.find(([x]) => x === 5)![1]).toBeCloseTo(1.5, 9);
+    expect(parseTouchstone(get(ps, 'touchstone')[0].data!, 2).freqHz).toHaveLength(8);
+  });
+});
+
 describe('amplifier charts', () => {
   const hemt = TYPE_BY_ID.hemt.params ?? [];
   const gainAx = axis('Gain [dB]', 'dB'), noiseAx = axis('Noise [Kelvin]', 'K', 'right');

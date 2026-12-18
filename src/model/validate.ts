@@ -8,6 +8,7 @@ import { nodeBox } from '../layout/geometry';
 import { typeOf } from '../library/registry';
 import { parseNoiseData } from '../sim/noiseData';
 import { stageAt, typePortsOf } from './resolve';
+import { checkTouchstone } from './touchstoneAttach';
 import type { Setup } from './types';
 
 export interface Problem { level: 'error' | 'warning'; where: string; message: string }
@@ -40,10 +41,21 @@ export function validateSetup(s: Setup): Problem[] {
   dup('part', parts.map((p) => p.id));
   const cableIds = dup('cable', cables.map((c) => c.id));
   const lineIds = dup('line', lines.map((l) => l.id));
-  const tagIds = new Set((s.tags ?? []).map((t) => t.id));
+  const tagIds = dup('tag', (s.tags ?? []).map((t) => t.id));
+  const files = s.files ?? {};
+  /** A Touchstone file in Setup.files: present and readable (ports from the name, *.sNp). */
+  const checkTs = (at: string, field: string, key: string) => {
+    const t = files[key];
+    if (t === undefined) { err(at, `${field}: no "${key}" in files`); return; }
+    const r = checkTouchstone(key, t, []);
+    if (!r.ok) err(at, `${field}: ${r.error}`);
+  };
   dup('custom type', (s.customTypes ?? []).map((t) => t.id));
 
-  for (const p of parts) if (!typeOf(p.type, s)) err(`part ${p.id}`, `unknown type "${p.type}"`);
+  for (const p of parts) {
+    if (!typeOf(p.type, s)) err(`part ${p.id}`, `unknown type "${p.type}"`);
+    if (p.touchstone) checkTs(`part ${p.id}`, 'touchstone', p.touchstone);
+  }
 
   const portIds = new Map<string, Set<string>>();
   for (const c of components) {
@@ -79,9 +91,8 @@ export function validateSetup(s: Setup): Problem[] {
       }
     }
     if (c.measured) {
-      const files = s.files ?? {};
       if (!c.measured.file && !c.measured.noiseFile) warn(at, 'measured: neither "file" nor "noiseFile" is set');
-      if (c.measured.file && files[c.measured.file] === undefined) err(at, `measured.file: no "${c.measured.file}" in files`);
+      if (c.measured.file) checkTs(at, 'measured.file', c.measured.file);
       if (c.measured.noiseFile) {
         const t = files[c.measured.noiseFile];
         if (t === undefined) err(at, `measured.noiseFile: no "${c.measured.noiseFile}" in files`);

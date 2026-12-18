@@ -140,6 +140,8 @@ export function noiseContributions(setup: Setup, path: LinePath, fHz: number): {
     return r;
   });
   const total = rows.reduce((a, r) => a + r.nRef, 0);
-  for (const r of rows) r.share = total > 0 ? r.nRef / total : 0;
+  // An opaque passive element (|S21| = 0) refers infinite noise to the input: it then takes the whole share.
+  const nInf = rows.filter((r) => r.nRef === Infinity).length;
+  for (const r of rows) r.share = nInf ? (r.nRef === Infinity ? 1 / nInf : 0) : total > 0 ? r.nRef / total : 0;
   return { total, rows };
 }

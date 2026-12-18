@@ -33,6 +33,21 @@ describe('amplifier noise parameters', () => {
   });
 });
 
+describe('amplifier with data but no gain parameter', () => {
+  it('is still an amplifier: gain from the Touchstone file, noise from its noise figure', () => {
+    const s = chain([
+      { id: 'att', type: 'attenuator', stage: 'RT', params: { attenuationDb: 3 } },
+      { id: 'amp', type: 'rtamp', stage: 'RT', params: { noiseFigureDb: 1.5 }, measured: { file: 'units/amp/a.s2p' } },
+    ]);
+    s.files = { 'units/amp/a.s2p': '# GHz S DB R 50\n1 -15 0 30 0 -40 0 -15 0\n10 -15 0 30 0 -40 0 -15 0\n' };
+    const path = linePath(s, { component: 'att', port: '1' }, { component: 'amp', port: '2' });
+    const amp = noiseContributions(s, path, 6e9).rows.find((r) => r.active);
+    expect(amp).toBeDefined();
+    expect(amp!.gainDb).toBeCloseTo(30, 6);
+    expect(amp!.nOwn).toBeCloseTo(photonsFromK(290 * (10 ** 0.15 - 1), 6e9), 9);
+  });
+});
+
 describe('Friis cascade', () => {
   it('passive line: n_out of the line temperature = G (n_in + n_sys)', () => {
     const path = linePath(exampleSetup, { component: 'in1-rt', port: 'rt' }, { component: 'circ1', port: '2' });
@@ -58,10 +73,9 @@ describe('Friis cascade', () => {
     expect(c.rows.reduce((x, r) => x + r.nRef, 0)).toBeCloseTo(c.total, 12);
     expect(noiseCascade(s, path, [f]).nSys[0]).toBeCloseTo(c.total, 12);
     const amp = c.rows.find((r) => r.active)!;
-    // Everything in front of the HEMT: 10 dB attenuator, two wires (0.1 dB each), thru terminal: ≥ 10.2 dB.
+    // Everything in front of the HEMT: 10 dB attenuator, two wires (0.1 dB each), thru terminal (matched): 10.2 dB.
     const gBefore = amp.nOwn / amp.nRef;
-    expect(10 * Math.log10(gBefore)).toBeLessThan(-10.2);
-    expect(10 * Math.log10(gBefore)).toBeGreaterThan(-10.5);
+    expect(10 * Math.log10(gBefore)).toBeCloseTo(-10.2, 6);
     expect(amp.nOwn).toBeCloseTo(photonsFromK(2, f), 9);
     // Passive element at T: (1/G − 1) n_BE(T).
     const att = c.rows.find((r) => r.name === 'att')!;

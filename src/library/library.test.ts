@@ -206,6 +206,21 @@ describe('component library', () => {
     // invalid type → throws
     expect(() => mergeLibrary(exampleSetup, { ...lib, types: [{ ...lna, flow: ['in', 'x'] }] })).toThrow(/Cannot import type/);
   });
+
+  it('carries a part\'s vendor Touchstone file; drops a reference without data', () => {
+    const ts = '# GHz S DB R 50\n4 -20 0 30 0 -40 0 -20 0\n8 -20 0 30 0 -40 0 -20 0\n';
+    const s = withLna();
+    s.parts.push({ ...part, touchstone: 'parts/lna-a/a.s2p' });
+    s.files = { ...(s.files ?? {}), 'parts/lna-a/a.s2p': ts };
+    const text = serializeComponentLibrary(libraryFromSetup(s));
+    const back = parseComponentLibrary(text);
+    expect(back.files).toEqual({ 'parts/lna-a/a.s2p': ts });
+    const into = mergeLibrary(exampleSetup, back).setup;
+    expect(into.parts.find((p) => p.id === 'lna-a')!.touchstone).toBe('parts/lna-a/a.s2p');
+    expect(into.files?.['parts/lna-a/a.s2p']).toBe(ts);
+    const bare = mergeLibrary(exampleSetup, { ...back, files: undefined }).setup;
+    expect(bare.parts.find((p) => p.id === 'lna-a')!.touchstone).toBeUndefined();
+  });
 });
 
 describe('DC looms', () => {

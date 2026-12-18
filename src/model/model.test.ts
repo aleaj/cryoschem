@@ -46,6 +46,15 @@ describe('diff', () => {
     expect(d.components['new-att'].kind).toBe('added');
     expect(d.components['in1-amxc']).toBeUndefined();
   });
+  it('an edit of a catalogue part changes the elements using it; empty values count as absent', () => {
+    const after = structuredClone(exampleSetup);
+    const p = after.parts.find((x) => x.id === 'iso-4-8')!;
+    p.model = 'XYZ-ISO-2';
+    after.components.find((c) => c.id === 'in1-a4k')!.flip = false;
+    const d = diffSetups(exampleSetup, after);
+    expect(d.components['out1-iso'].fields?.[0]).toMatchObject({ field: 'catalogue part', after: 'model XYZ-ISO-2' });
+    expect(d.components['in1-a4k']).toBeUndefined();
+  });
 });
 
 describe('serialize (example file)', () => {

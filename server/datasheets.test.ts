@@ -55,6 +55,10 @@ describe('datasheet middleware', () => {
     expect(new Uint8Array(await g.arrayBuffer())).toEqual(pdf());
     const hd = await fetch(`${base}/api/datasheets/parts/p1/a.pdf`, { method: 'HEAD' });
     expect(hd.headers.get('x-sha256')).toBe(j.sha256);
+    expect(hd.headers.get('x-bytes')).toBe(String(pdf().length));
+    // GET on the API answers JSON with its own length (not the PDF's: that broke HTTP framing).
+    const ga = await fetch(`${base}/api/datasheets/parts/p1/a.pdf`);
+    expect(await ga.json()).toEqual({ path: 'parts/p1/a.pdf', bytes: pdf().length });
   });
   it('404 for a missing file with a readable message', async () => {
     const r = await fetch(`${base}/datasheets/parts/p1/none.pdf`);

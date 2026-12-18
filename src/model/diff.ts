@@ -21,9 +21,22 @@ const COMPONENT_FIELDS: (keyof Instance)[] = ['type', 'part', 'serial', 'stage',
 /** Key-order-independent comparison ({a, b} equals {b, a}). */
 const same = (a: unknown, b: unknown) => JSON.stringify(sortKeys(a ?? null)) === JSON.stringify(sortKeys(b ?? null));
 
+/** Empty values (false, '', {}, []) count as absent: `flip: false` is the same hardware as no flip. */
+const norm = (v: unknown): unknown =>
+  v === false || v === '' || (Array.isArray(v) && !v.length) || (v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) ? undefined : v;
+
 /** A field as compared: terminated ports as a set (sorted, empty = absent); everything else as stored. */
 const fieldOf = (c: Instance, f: keyof Instance): unknown =>
-  f === 'terminatedPorts' ? (c.terminatedPorts?.length ? [...new Set(c.terminatedPorts)].sort() : undefined) : c[f];
+  f === 'terminatedPorts' ? (c.terminatedPorts?.length ? [...new Set(c.terminatedPorts)].sort() : undefined) : norm(c[f]);
+
+/** Catalogue part of an element; edits to it (model, values, vendor data) change every element that uses it. */
+const partOfInst = (s: Setup, c: Instance) => (c.part ? s.parts.find((p) => p.id === c.part) : undefined);
+/** The differing fields of a part, as short text for before and after ("model X, params {…}"). */
+function partDelta(b: Record<string, unknown>, a: Record<string, unknown>): [string, string] {
+  const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])].filter((k) => !same(norm(b[k]), norm(a[k]))).sort();
+  const text = (o: Record<string, unknown>) => keys.map((k) => `${k} ${o[k] === undefined ? '∅' : typeof o[k] === 'object' ? JSON.stringify(sortKeys(o[k])) : String(o[k])}`).join(', ');
+  return [text(b), text(a)];
+}
 
 const connKey = (c: Connection) => {
   const a = `${c.from.component}.${c.from.port}`;
@@ -44,7 +57,12 @@ export function diffSetups(before: Setup, after: Setup): SetupDiff {
     if (!b) { out.components[id] = { kind: 'added' }; continue; }
     const fields = COMPONENT_FIELDS
       .filter((f) => !same(fieldOf(b, f), fieldOf(a, f)))
-      .map((f) => ({ field: f, before: b[f], after: a[f] }));
+      .map((f): FieldChange => ({ field: f, before: b[f], after: a[f] }));
+    const bp = partOfInst(before, b), ap = partOfInst(after, a);
+    if (b.part === a.part && bp && ap && !same(bp, ap)) {
+      const [x, y] = partDelta(bp as unknown as Record<string, unknown>, ap as unknown as Record<string, unknown>);
+      if (x || y) fields.push({ field: 'catalogue part', before: x, after: y });
+    }
     if (fields.length) out.components[id] = { kind: 'changed', fields };
   }
   for (const id of bc.keys()) if (!ac.has(id)) out.components[id] = { kind: 'removed' };

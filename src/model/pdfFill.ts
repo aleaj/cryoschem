@@ -400,7 +400,16 @@ function chartHits(charts: Chart[], params: ParamDef[], band: [number, number] |
     const snippet = [...new Set(g.charts.flatMap((c) => [c.context, c.title]).filter(Boolean))].join(' · ') || `chart on p. ${c0.page}`;
     const tag = `${g.serial ? `_${safeName(g.serial)}` : ''}${temp ? `_${safeName(temp.replace(' ', ''))}` : ''}`;
     const approx = g.charts.some((c) => c.approximate) ? '; scale from the label positions (no grid lines): approximate' : '';
-    const pts = (s: ChartSeries) => s.points.map(([x, y]) => [round(x * f0), y] as [number, number]);
+    // Frequencies strictly increasing (Touchstone and noise data need it): vertices that share a frequency after
+    // rounding (a vertical step in the drawn curve) are merged into their mean.
+    const pts = (s: ChartSeries) => {
+      const out: [number, number, number][] = [];
+      for (const [x, y] of s.points) {
+        const fx = round(x * f0), last = out[out.length - 1];
+        if (last && fx <= last[0]) { last[1] += y; last[2]++; } else out.push([fx, y, 1]);
+      }
+      return out.map(([fx, sum, n]) => [fx, n > 1 ? sum / n : sum] as [number, number]);
+    };
     const label = (s: ChartSeries) => s.name ?? s.axis.title ?? 'curve';
     const extra = (list: ChartSeries[]) => list.map((s) =>
       (s.dropped ? `; ${label(s)}: ${s.dropped} point${s.dropped > 1 ? 's' : ''} outside the plotted frequency span left out` : '')
@@ -781,7 +790,7 @@ export function applyChoices(setup: Setup, instId: string, choices: Choice[], pa
     for (const c of paramChoices) params[c.field.slice('param:'.length)] = Number(c.value);
     return { ...o, params };
   };
-  const toPart = paramsTo === 'part' && !!partId && !!inst.part;
+  const toPart = paramsTo === 'part' && !!partId;
   if (toPart) parts = parts.map((p) => (p.id === partId ? setParams(p) : p));
   const serial = get('serial');
   // Curves: a unit's measurement goes to the unit (measured.file / noiseFile), datasheet data to its part (touchstone).

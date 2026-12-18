@@ -19,24 +19,24 @@ offline is planned; so far the solver is tested against hand calculations (`src/
 Method (as scikit-rf `connect` / `innerconnect`): every element is an N-port S-matrix, every wire a matched 2-port
 (connector loss + cable loss, phase from its length). Per frequency, blocks are joined one port pair at a time
 (sub-network growth; joining ports k and l of one block uses the standard formula, R. C. Compton, "Perspectives in microwave circuit analysis", Proc. 32nd Midwest Symp. Circuits Syst. (1989), cited by and as implemented in scikit-rf `innerconnect_s`); at the end every port other than
-the two chosen ones is terminated with the default reflection Γ0 = 0.1. Runs on the main thread in chunks of 50 frequencies
+the two chosen ones is terminated with the default reflection Γ0 = 0 (matched). Runs on the main thread in chunks of 50 frequencies
 (1001 points: ≈ 0.3 s without, ≈ 4 s with the ripple band, for a 13-element line).
 
 What is in the network:
 - Elements with a model (measured / vendor / generic, below) on the connected sub-network of the start port.
 - Elements **without** a model (an RT instrument such as a VNA or OPX, a custom type without a sim model) are **not**
   simulated through: their ports act as connectors, i.e. reference planes. The wires that end on them are terminated
-  with Γ0 = 0.1; if the start or end port is on such an element, the reference plane is the end of the wire there.
+  with Γ0 = 0 (matched); if the start or end port is on such an element, the reference plane is the end of the wire there.
 - **Samples** (type "Sample / device"): every port **open** (|Γ| = 1, fully reflective) by default. The parameter
   "Through connections (simulation)" joins ports in pairs, e.g. `L1-R1, 2-3`, for a transmission measurement: each pair is
-  an ideal thru (0 dB, −20 dB return loss like every element), the other ports stay open. A measured or simulated
+  an ideal thru (0 dB, matched like every element), the other ports stay open. A measured or simulated
   Touchstone file of the chip replaces this.
 - A picked port is a reference plane between its element and its wire. The side measured is the one that joins start
   and end: e.g. a line terminal's wired bottom port looks down the line, an attenuator's input picked as the end with the
   start above it looks up the wire, a circulator port wired onward looks into the circulator. The other side is
   terminated with Γ0. Both ends of one wire picked: the wire alone.
 - If start and end are not joined (e.g. through an open sample), |S21| = |S12| = 0 and S11, S22 are each side on its own
-  (e.g. the open sample reflecting back up the line); the app says why.
+  (e.g. the open sample reflecting back up the line); each end then looks into the side with more of the network (for a line terminal's wired bottom port: down the line). The app says why.
 
 ### Use
 - **Simulate β** in the toolbar → click the start port, then the end port (or drag from one to the other; no wire is
@@ -52,22 +52,22 @@ What is in the network:
 ### Default assumptions (all *assumed*)
 | What | Model |
 |---|---|
-| Every element, every port | return loss **−20 dB** (\|S_ii\| = 0.1), real (phase 0) |
+| Every element, every port | **matched** (\|S_ii\| = 0, no impedance mismatch). Reflections come only from Touchstone data, a *Return loss* parameter (isolator, circulator), open sample ports and filter stop bands. Until v1.1.0 every port was assumed at −20 dB return loss, which gave large, arbitrary ripple in \|S11\|/\|S22\| |
 | Every wire (connector pair) | insertion loss **0.1 dB**, matched |
-| Unconnected ports | terminated with −20 dB return loss |
-| Port with a 50 Ω termination on it (`terminatedPorts`) | loaded like a termination element: −20 dB return loss (the connector loss of a wire to a separate termination is left out). Because unconnected ports are loaded the same way, the S-parameters do not change when a free port is ticked as terminated; the tick records the hardware. Listed in the element's notes |
+| Unconnected ports | terminated with matched loads |
+| Port with a 50 Ω termination on it (`terminatedPorts`) | loaded like a termination element: matched (the connector loss of a wire to a separate termination is left out). Because unconnected ports are loaded the same way, the S-parameters do not change when a free port is ticked as terminated; the tick records the hardware. Listed in the element's notes |
 | Attenuator | −A dB, flat, reciprocal |
 | Isolator | 0 dB forward, −20 dB reverse; with the parameters *Insertion loss*, *Isolation*, *Return loss* set: those values in band (return loss sets \|S11\| = \|S22\|) |
 | Dual-junction isolator | 0 dB forward, −40 dB reverse; parameters as for the isolator |
-| Circulator (3-port) | 0 dB in the circulation direction, −20 dB isolation against it, or the *Insertion loss* / *Isolation* / *Return loss* parameters when set; outside the band, where the isolation tapers to 0 dB, both are scaled down together so the circulator stays passive (at 0 dB isolation: −3 dB each way) (note: with −20 dB loads on the third port the reverse path also gets the reflection via that port, so the circulator alone gives ≈ −14 dB reverse in the worst phase) |
-| Directional coupler | coupled −C dB, through √(1 − 10^(−C/10)), directivity 20 dB (all scaled by ≈ 0.04 dB to stay passive with −20 dB return loss) |
+| Circulator (3-port) | 0 dB in the circulation direction, −20 dB isolation against it, or the *Insertion loss* / *Isolation* / *Return loss* parameters when set; outside the band, where the isolation tapers to 0 dB, both are scaled down together so the circulator stays passive (at 0 dB isolation: −3 dB each way) |
+| Directional coupler | coupled −C dB (C taken as positive: "−20" means 20 dB), through √(1 − 10^(−C/10)), directivity 20 dB (all scaled down together if needed to stay passive) |
 | Switch (SPnT) | selected throw 0 dB, other throws −60 dB |
 | HEMT, TWPA | gain G from the element's parameters, reverse −40 dB |
 | Low-pass filter | ideal brick wall: 0 dB up to the cut-off, **−60 dB** above (stop band reflective: \|S11\| = √(1 − \|S21\|²)) |
 | Band-pass filter | ideal brick wall: 0 dB inside fMin–fMax, **−60 dB** outside (reflective) |
 | Eccosorb filter | **0.1 dB**, frequency independent (placeholder; real loss depends strongly on material, length and frequency) |
-| Termination | −20 dB return loss |
-| Heated load with thermometer (`rfthermometer`) | matched 50 Ω load like the termination (−20 dB return loss); its temperature is not used by the simulation |
+| Termination | matched |
+| Heated load with thermometer (`rfthermometer`) | matched 50 Ω load like the termination; its temperature is not used by the simulation |
 | Sample / device | all ports open (Γ = +1); pairs listed in "Through connections" are ideal thrus |
 
 **Outside the band** (fMin–fMax) of isolators, circulators and amplifiers: isolation and gain taper linearly in
@@ -113,7 +113,7 @@ total; we use **0 dB/m below 9 K (superconducting) and flag it**.
 - **Phase**: when a wire's cable has a length, the electrical length is L/v with v = 1/(Z0·C) ≈ 2.09·10⁸ m/s
   (≈ 0.70 c; from the catalogue's 95–96 pF/m at 50 Ω, PTFE dielectric), so reflections add coherently and the ripple
   is computed. Wires **without** a length are taken as **0 length** by default (no cable loss, no phase): one solution,
-  in which all −20 dB reflections add in phase, the pessimistic case, not the typical one (the app warns).
+  in which all reflections (from data, return-loss parameters, open ports, filter stop bands) add in phase, the pessimistic case, not the typical one (the app warns).
   Optional "ripple band" (off by default): those wires get random phases instead; the curve is then the power average
   |S_ij|² over 32 random phase sets (the expected value when the phases are unknown), and the shaded band is the min/max
   over those draws and the zero-length solution. The random phases are fixed (seeded), so the same setup always gives

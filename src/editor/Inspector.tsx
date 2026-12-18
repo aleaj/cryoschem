@@ -6,7 +6,7 @@ import type { SetupDiff } from '../model/diff';
 import { MAX_DEVICE_PORTS_PER_SIDE } from '../library/componentTypes';
 import { baseSize, placedPorts, ROTATIONS, rotationOf, SCALE_MAX, SCALE_MIN, scaleOf, transformComponents } from '../layout/geometry';
 import { effectiveParams, isWired, newId, orphanedConnections, partOf, portsOf, typePortsOf } from '../model/resolve';
-import type { CablePart, Connection, Instance, ParamValue, Part, PortDef, Setup } from '../model/types';
+import type { CablePart, Connection, Instance, ParamDef, ParamValue, Part, PortDef, Setup } from '../model/types';
 import { dataSources } from '../sim/models';
 import { SymbolSvg } from '../symbols/Symbol';
 import { DropZone } from './DropZone';
@@ -75,14 +75,22 @@ const collapsedSections: Set<string> = (() => {
   try { const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]'); return new Set(Array.isArray(v) ? v : []); }
   catch { return new Set<string>(); }
 })();
-const sectionKey = (title: string) => title.replace(/s*(.*)s*$/, '');
+/** Section key without a trailing count, e.g. "Ports (3, 1 hidden)" → "Ports". */
+const sectionKey = (title: string) => title.replace(/\s*\(.*\)\s*$/, '');
+const OPENED_KEY = 'cryoschem.inspector.opened';
+/** Sections closed by default that the user opened (remembered like the collapsed ones). */
+const openedSections: Set<string> = (() => {
+  try { return new Set<string>(JSON.parse(localStorage.getItem(OPENED_KEY) ?? '[]')); }
+  catch { return new Set<string>(); }
+})();
 
-const Section = ({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) => {
+const Section = ({ title, children, right, closed }: { title: string; children: ReactNode; right?: ReactNode; closed?: boolean }) => {
   const key = sectionKey(title);
-  const [open, setOpen] = useState(() => !collapsedSections.has(key));
+  const [open, setOpen] = useState(() => (closed ? openedSections.has(key) : !collapsedSections.has(key)));
   const toggle = () => {
-    if (open) collapsedSections.add(key); else collapsedSections.delete(key);
-    try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsedSections].sort())); } catch { /* ignore */ }
+    const set = closed ? openedSections : collapsedSections;
+    if (open === !closed) set.add(key); else set.delete(key);
+    try { localStorage.setItem(closed ? OPENED_KEY : COLLAPSED_KEY, JSON.stringify([...set].sort())); } catch { /* ignore */ }
     setOpen(!open);
   };
   return (
@@ -102,7 +110,7 @@ const Section = ({ title, children, right }: { title: string; children: ReactNod
 export const CategoryTag = ({ setup, category }: { setup: Setup; category: string }) => {
   const c = categoryColor(setup, category);
   return <span className="cattag" title={c ? `Category "${category}" (${c})` : `Category "${category}" (no colour)`}>
-    <span className={`chip${c ? '' : ' none'}`} style={c ? { background: c } : undefined} />{category}</span>;
+    {c && <span className="chip" style={{ background: c }} />}{category}</span>;
 };
 
 /** Change a unit's measured data; drops `measured` when it holds no file any more. */
@@ -251,19 +259,20 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
         })()}</div>
         <div>
           <div className="ititle">{inst.label || type?.name || inst.type}</div>
-          <div className="isub">{type && <CategoryTag setup={setup} category={type.category} />}{type?.name}{type?.custom ? ' (custom)' : ''} · <code>{inst.id}</code>
+          <div className="isub">{type && <CategoryTag setup={setup} category={type.category} />}{inst.label ? type?.name : ''}{type?.custom ? ' (custom)' : ''}{inst.label || type?.custom ? ' · ' : ''}<code>{inst.id}</code>
             {tagsOf(setup, inst).map((t) => <span key={t.id} className="cattag" title={`Tag ${t.name}`}><TagChip color={t.color} />{t.name}</span>)}</div>
         </div>
       </div>
       {d && <div className={`diffbox diff-${d.kind}`}>{d.kind === 'changed'
-        ? <>Changed vs. compared version: {d.fields?.map((f) => <div key={f.field}><b>{f.field}</b>: {fmt(f.before)} → {fmt(f.after)}</div>)}</>
+        ? <>Changed vs. compared version: {d.fields?.flatMap((f) => (f.field === 'params' ? paramChanges(f.before, f.after, type?.params ?? []) : [{ key: f.field, name: f.field, before: fmt(f.before), after: fmt(f.after) }]))
+            .map((c) => <div key={c.key}><b>{c.name}</b>: {c.before} → {c.after}</div>)}</>
         : <>{d.kind} vs. compared version</>}</div>}
 
       <Section title="Identity">
         <Field label="Label"><input value={inst.label ?? ''} placeholder="(none)" onChange={(e) => patch({ label: e.target.value || undefined })} /></Field>
-        <Field label="Specific part" hint="Generic → catalogue model → this physical unit">
+        <Field label="Specific part">
           <div className="row">
-            <select value={inst.part ?? ''} onChange={(e) => patch({ part: e.target.value || undefined })}>
+            <select title="Generic type → catalogue part (model) → this physical unit" value={inst.part ?? ''} onChange={(e) => patch({ part: e.target.value || undefined })}>
               <option value="">— generic {type?.name.toLowerCase()} —</option>
               {partsOfType.map((p) => <option key={p.id} value={p.id}>{p.manufacturer ? `${p.manufacturer} ` : ''}{p.model}</option>)}
             </select>
@@ -322,21 +331,10 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
             </div>
           )}
           <Field label="Part notes"><textarea rows={2} value={part.notes ?? ''} onChange={(e) => patchPart({ notes: e.target.value || undefined })} /></Field>
-          <div className="muted small">Used by {setup.components.filter((c) => c.part === part.id).length} element(s) in this setup.
-            Drop a datasheet PDF or a vendor Touchstone file (.s2p …) on this section to attach it to the part.</div>
+          <div className="muted small">Used by {setup.components.filter((c) => c.part === part.id).length} element(s) in this setup. Drop a PDF or .sNp here for the part.</div>
           </>}</DropZone>
         </Section>
       )}
-
-      {(() => {
-        const a = elementAttachments(inst, setup);
-        const n = a.part.length + a.unit.length;
-        return (
-          <Section title={n ? `Datasheets / manuals (${n})` : 'Datasheets / manuals'}>
-            <AttachmentList setup={setup} inst={inst} update={update} />
-          </Section>
-        );
-      })()}
 
       {isDevice && <DeviceGeometry key={inst.id} inst={inst} eff={eff} setParams={setParams} />}
 
@@ -363,11 +361,21 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
         </Section>
       )}
 
+      {(() => {
+        const a = elementAttachments(inst, setup);
+        const n = a.part.length + a.unit.length;
+        return (
+          <Section title={n ? `Datasheets / manuals (${n})` : 'Datasheets / manuals'}>
+            <AttachmentList setup={setup} inst={inst} update={update} />
+          </Section>
+        );
+      })()}
+
       <PortNames setup={setup} inst={inst} update={update} />
 
       <Section title="S-parameters">
         <DropZone onFiles={filesTo({ kind: 'unit', id: inst.id })}
-          title="Drop a measured Touchstone file (.s2p …) of this unit here (a PDF dropped here is attached to this unit)">{(run) => <>
+          title="Drop a measured Touchstone file (.s2p …) of this unit here (a PDF dropped here is attached to this unit). Vendor data go on the part. Fill from PDF can read |S21| and a noise curve off a vector gain / noise chart; other S-parameters come only from Touchstone files.">{(run) => <>
         <div className="row">
           <span className="filename">{inst.measured?.file ? `measured: ${inst.measured.file.split('/').pop()}` : 'no measurement of this unit'}</span>
           <button onClick={async () => run(await pickFiles(TOUCHSTONE_ACCEPT, false))} title="Or drop a .sNp file on this section or on the element">Attach measured .sNp</button>
@@ -387,7 +395,6 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
             ? <SParamPlot key={inst.id + ok.map((s) => s.label).join()} traces={ok.map((s) => ({ label: s.label, dashed: s.dashed, net: s.result as never }))} />
             : <div className="muted small">No data. Attach a measured Touchstone file, or a vendor file on the part.</div>;
         })()}
-        <div className="muted small">Drop a measured .sNp file here or on the element; vendor data go on the part (Part section). From a PDF, Fill from PDF can read |S21| and a noise curve off a vector gain / noise chart; other S-parameters come only from Touchstone files.</div>
         </>}</DropZone>
       </Section>
 
@@ -437,7 +444,7 @@ function Placement({ inst, update }: { inst: Instance; update: Props['update'] }
   return (
     <div className="placement">
       {/* Not <Field> (a <label>): clicking its text would press the first button. */}
-      <div className="field"><span className="flabel">Rotation</span>
+      <div className="field" title="Clockwise about the centre, applied after flip. Keys: R, Shift+R. Layout only."><span className="flabel">Rotation</span>
         <div className="row">
           <button onClick={() => rotate(-90)} title="Rotate 90° counter-clockwise (Shift+R)" aria-label="Rotate counter-clockwise">⟲</button>
           <select value={rot} onChange={(e) => rotate(Number(e.target.value) - rot)} aria-label="Rotation">
@@ -445,16 +452,14 @@ function Placement({ inst, update }: { inst: Instance; update: Props['update'] }
           </select>
           <button onClick={() => rotate(90)} title="Rotate 90° clockwise (R)" aria-label="Rotate clockwise">⟳</button>
         </div>
-        <span className="hint">Clockwise about the centre, applied after flip. Keys: R, Shift+R.</span>
       </div>
-      <div className="field"><span className="flabel">Size</span>
+      <div className="field" title={`${SCALE_MIN}–${SCALE_MAX} × the drawn size. Layout only.`}><span className="flabel">Size</span>
         <div className="row">
           <input key={sc} type="number" className="num" min={SCALE_MIN} max={SCALE_MAX} step={0.1} defaultValue={sc} aria-label="Scale factor"
             onBlur={(e) => setScale(Number(e.target.value))}
             onKeyDown={(e) => { if (e.key === 'Enter') setScale(Number((e.target as HTMLInputElement).value)); }} />
           <button onClick={() => setScale(1)} disabled={sc === 1} title="Reset size (1×)">1×</button>
         </div>
-        <span className="hint">{SCALE_MIN}–{SCALE_MAX} × the drawn size. Layout only.</span>
       </div>
     </div>
   );
@@ -511,7 +516,7 @@ function PortNames({ setup, inst, update }: Pick<Props, 'setup' | 'update'> & { 
   const anyRf = ports.some((p) => !p.kind || p.kind === 'rf');
   const unwired = ports.filter((p) => !isWired(inst, p.id, setup) && !terminated.has(p.id)).map((p) => p.id);
   return (
-    <Section title={`Ports (${ports.length}${hidden.size ? `, ${hidden.size} hidden` : ''})`}>
+    <Section closed title={`Ports (${ports.length}${hidden.size ? `, ${hidden.size} hidden` : ''})`}>
       <div className="hint">
         <button onClick={() => setHidden(new Set(unwired))} disabled={!unwired.some((id) => !hidden.has(id))}>Hide unwired</button>{' '}
         <button onClick={() => setHidden(new Set())} disabled={!hidden.size}>Show all</button>
@@ -667,7 +672,6 @@ function ConnectionInspector({ setup, conn, update, select, diff }: Props & { co
     <div className="inspector">
       <div className="ihead">
         <div><div className="ititle">Connection / cable</div><div className="isub"><code>{conn.id}</code>{tagsOf(setup, conn).map((t) => <span key={t.id} className="cattag" title={`Tag ${t.name}`}><TagChip color={t.color} />{t.name}</span>)}</div></div>
-        <button className="danger top" onClick={del} title="Delete this connection (also: Delete key, × on the wire, right-click)">Delete connection</button>
       </div>
       {d && <div className={`diffbox diff-${d.kind}`}>{d.kind} vs. compared version</div>}
       <Section title="Ends">
@@ -772,7 +776,7 @@ function SetupInspector({ setup, update, diff, compareName, select, tagFilter, s
   const nDiff = diff ? Object.keys(diff.components).length + Object.keys(diff.connections).length : 0;
   return (
     <div className="inspector">
-      <div className="ihead"><div><div className="ititle">{setup.name}</div><div className="isub">Setup · <code>{setup.id}</code> · click an element or cable to inspect it</div></div></div>
+      <div className="ihead"><div><div className="ititle">{setup.name}</div><div className="isub">Click an element or cable to inspect it</div></div></div>
       <OrphanList setup={setup} update={update} />
       {diff && (
         <Section title={`Compared with ${compareName ?? 'previous version'}`}>
@@ -838,3 +842,12 @@ function SetupInspector({ setup, update, diff, compareName, select, tagFilter, s
 }
 
 const fmt = (v: unknown) => (v === undefined ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+/** One line per changed parameter, with its label and unit (e.g. "Attenuation: 20 dB → 23 dB"). */
+function paramChanges(before: unknown, after: unknown, defs: ParamDef[]) {
+  const b = (before ?? {}) as Record<string, unknown>, a = (after ?? {}) as Record<string, unknown>;
+  return [...new Set([...Object.keys(b), ...Object.keys(a)])].filter((k) => fmt(b[k]) !== fmt(a[k])).map((k) => {
+    const def = defs.find((p) => p.key === k);
+    const v = (x: unknown) => (x === undefined || x === '' ? '∅' : `${fmt(x)}${def?.unit ? ` ${def.unit}` : ''}`);
+    return { key: `params.${k}`, name: def?.label ?? k, before: v(b[k]), after: v(a[k]) };
+  });
+}

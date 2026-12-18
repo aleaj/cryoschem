@@ -9,7 +9,7 @@ import { terminatedPortIds } from '../model/terminations';
 import type { Connection, Instance, PortRef, Setup } from '../model/types';
 import { cableLossDbPerM, CABLE_VELOCITY } from './cables';
 import { type Complex, abs, add, cplx, div, mul, sub } from './complex';
-import { elementModel, GAMMA0, type ElementModel } from './generic';
+import { elementModel, GAMMA0, returnLossText, type ElementModel } from './generic';
 import { stageTemperatureOf } from './temperature';
 
 /** Insertion loss of every wire (connector pair), dB. */
@@ -141,7 +141,7 @@ export function buildNetwork(setup: Setup, start: PortRef, end: PortRef): SimNet
     if (m) models.set(id, m);
     elements.push({
       id, label: inst.label ?? '', type: t, stage: inst.stage,
-      model: m ? m.label : 'not modelled: its wires end in matched loads (−20 dB)', source: m ? m.source : 'none', notes: m?.notes ?? [],
+      model: m ? m.label : `not modelled: its wires end in loads (${returnLossText(GAMMA0)})`, source: m ? m.source : 'none', notes: m?.notes ?? [],
     });
   }
   // A selected port is a reference plane between its element and its wire. Either side can be measured: the element
@@ -157,20 +157,26 @@ export function buildNetwork(setup: Setup, start: PortRef, end: PortRef): SimNet
     return out;
   };
   const selected = new Set([portName(start), portName(end)]);
-  /** Do two block ports end up in one block (ignoring the numbers)? */
-  const joined = (a: string, b: string): boolean => {
-    const parent = new Map<string, string>();
-    const find = (x: string): string => { let r = x; while (parent.has(r)) r = parent.get(r)!; return r; };
-    const union = (x: string, y: string) => { const rx = find(x), ry = find(y); if (rx !== ry) parent.set(rx, ry); };
-    for (const [id, m] of models) for (const g of m.groups ?? [m.ports]) for (const q of g.slice(1)) union(`${id}.${g[0]}`, `${id}.${q}`);
-    for (const w of order) {
-      union(wireEnd(w, 'a'), wireEnd(w, 'b'));
-      for (const [e, r] of [['a', w.from], ['b', w.to]] as const) if (models.has(r.component) && !selected.has(portName(r))) union(wireEnd(w, e), portName(r));
-    }
-    return find(a) === find(b);
-  };
+  // Block ports joined into one block (ignoring the numbers): union-find over element groups and wires.
+  const parent = new Map<string, string>();
+  const find = (x: string): string => { let r = x; while (parent.has(r)) r = parent.get(r)!; return r; };
+  const union = (x: string, y: string) => { const rx = find(x), ry = find(y); if (rx !== ry) parent.set(rx, ry); };
+  const allPorts: string[] = [];
+  for (const [id, m] of models) {
+    allPorts.push(...m.ports.map((q) => `${id}.${q}`));
+    for (const g of m.groups ?? [m.ports]) for (const q of g.slice(1)) union(`${id}.${g[0]}`, `${id}.${q}`);
+  }
+  for (const w of order) {
+    allPorts.push(wireEnd(w, 'a'), wireEnd(w, 'b'));
+    union(wireEnd(w, 'a'), wireEnd(w, 'b'));
+    for (const [e, r] of [['a', w.from], ['b', w.to]] as const) if (models.has(r.component) && !selected.has(portName(r))) union(wireEnd(w, e), portName(r));
+  }
+  const joined = (a: string, b: string): boolean => find(a) === find(b);
+  /** Number of block ports on the side of `x`: when start and end are not joined, each end looks into its larger side. */
+  const reach = (x: string) => { const r = find(x); return allPorts.filter((p) => find(p) === r).length; };
+  const larger = (s: string[]) => s.reduce((a, b) => (reach(b) > reach(a) ? b : a));
   const combos = sides(start).flatMap((a) => sides(end).map((b): [string, string] => [a, b])).filter(([a, b]) => a !== b);
-  const ext: [string, string] = combos.find(([a, b]) => joined(a, b)) ?? combos[0] ?? [sides(start)[0], sides(end)[0]];
+  const ext: [string, string] = combos.find(([a, b]) => joined(a, b)) ?? [larger(sides(start)), larger(sides(end))];
   if (!joined(ext[0], ext[1])) {
     const none = elements.filter((e) => e.source === 'none').map((e) => name(e.id));
     const closed = [...models].filter(([, m]) => m.groups && m.groups.length > 1).map(([id]) => name(id));
@@ -229,11 +235,11 @@ export function buildNetwork(setup: Setup, start: PortRef, end: PortRef): SimNet
     const on = m.ports.filter((p) => term.has(p));
     const row = elements.find((e) => e.id === id);
     if (on.length && row) {
-      row.notes = [...row.notes, `50 Ω termination on port${on.length > 1 ? 's' : ''} ${on.join(', ')}: matched load like a termination element (${20 * Math.log10(GAMMA0)} dB return loss)`];
+      row.notes = [...row.notes, `50 Ω termination on port${on.length > 1 ? 's' : ''} ${on.join(', ')}: load like a termination element (${returnLossText(GAMMA0)})`];
     }
   }
   const noLength = wireDefs.filter((w) => !w.knownPhase).length;
-  if (noLength) warnings.push(`${noLength === wireDefs.length ? 'No wire has a' : `${noLength} of ${wireDefs.length} wires have no`} cable length: taken as 0 length (all reflections in phase, the worst case). Turn on the ripple band for random phases instead.`);
+  if (noLength) warnings.push(`${noLength === wireDefs.length ? 'No wire has a' : `${noLength} of ${wireDefs.length} wires have no`} cable length: taken as 0 length (any reflections from data, open ports or filters add in phase, the worst case). Turn on the ripple band for random phases instead.`);
   const unmodelled = elements.filter((e) => e.source === 'none');
   if (unmodelled.length) warnings.push(`Not modelled (treated as matched loads): ${unmodelled.map((e) => name(e.id)).join(', ')}.`);
   return { start, end, ext, models, wires: wireDefs, loads, joins, elements, wireRows, warnings };

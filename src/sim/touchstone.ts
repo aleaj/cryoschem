@@ -32,7 +32,10 @@ export function parseTouchstone(text: string, nPorts: number): Network {
         if (t in UNIT) unit = UNIT[t];
         else if (t === 'RI' || t === 'MA' || t === 'DB') format = t;
         else if ('SYZGH'.includes(t) && t.length === 1) param = t;
-        else if (t === 'R' && i + 1 < tok.length) z0 = Number(tok[++i]);
+        else if (t === 'R' && i + 1 < tok.length) {
+          z0 = Number(tok[++i]);
+          if (!(Number.isFinite(z0) && z0 > 0)) throw new Error(`Reference impedance "R ${tok[i]}" is not a positive number`);
+        }
       }
       continue;
     }
@@ -41,6 +44,7 @@ export function parseTouchstone(text: string, nPorts: number): Network {
   }
   if (param !== 'S') throw new Error(`Only S-parameter files are supported (got ${param})`);
   if (nums.some((v) => Number.isNaN(v))) throw new Error('Non-numeric value in data section');
+  if (nums.some((v) => !Number.isFinite(v))) throw new Error('Infinite value in data section');
 
   const per = 1 + 2 * nPorts * nPorts;
   const freqHz: number[] = [];
@@ -97,7 +101,14 @@ export function touchstoneShapeProblem(text: string, nPorts: number): string | u
   if ((nPorts <= 2 && first > per) || (nPorts === 2 && first === 3)) {
     return `the first data line has ${first} numbers; a ${nPorts}-port file has ${per} per frequency (1 + 2 × ${nPorts}²). Is the file name (.s${nPorts}p) right?`;
   }
-  if (nPorts !== 2) {
+  if (nPorts === 2) {
+    // S-parameter points while the frequency increases; what follows must be whole noise-parameter rows (5 numbers).
+    let k = 1;
+    while (k < freqs.length && freqs[k] > freqs[k - 1]) k++;
+    const rest = count - k * per;
+    if (rest < 0) return `the last frequency point is incomplete (${count} numbers; ${per} per point).`;
+    if (rest % 5 !== 0) return `${rest} numbers after the S-parameter points (${k} points) are neither more points (increasing frequency) nor whole noise-parameter rows (5 numbers each).`;
+  } else {
     if (count % per !== 0) return `${count} numbers in the data section is not a whole number of ${nPorts}-port frequency points (${per} numbers each). Is the file name (.s${nPorts}p) right?`;
     for (let i = 1; i < freqs.length; i++) {
       if (!(freqs[i] > freqs[i - 1])) return `frequencies do not increase (point ${i + 1}). Is the file name (.s${nPorts}p) right?`;

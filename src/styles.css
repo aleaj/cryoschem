@@ -62,13 +62,13 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 
 /* ── app frame ─────────────────────────────────────────────────────────── */
 .app { display: flex; flex-direction: column; height: 100%; }
-.toolbar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; row-gap: 6px; }
-.brand { display: flex; align-items: center; gap: 7px; font-weight: 650; letter-spacing: .1px; margin-right: 8px; font-size: 14px; }
+.toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; row-gap: 6px; }
+.brand { display: flex; align-items: center; gap: 6px; font-weight: 650; letter-spacing: .1px; margin-right: 4px; font-size: 14px; }
 .brand .ver { font-weight: 450; color: var(--mute); font-size: var(--fs-xs); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; line-height: 16px; }
-.tgroup { display: flex; gap: 3px; align-items: center; padding: 0 8px; border-left: 1px solid var(--line); }
-.tgroup.right { margin-left: auto; border-left: none; padding-right: 0; gap: 6px; }
+.tgroup { display: flex; gap: 2px; align-items: center; padding: 0 5px; border-left: 1px solid var(--line); }
+.tgroup.right { margin-left: auto; border-left: none; padding-right: 0; gap: 4px; }
 .tlabel { color: var(--mute); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .5px; margin-right: 3px; }
-.tbtn { border-color: transparent; background: transparent; box-shadow: none; padding: 3px 8px; color: var(--ink2); }
+.tbtn { border-color: transparent; background: transparent; box-shadow: none; padding: 3px 6px; color: var(--ink2); }
 .tbtn:hover:not(:disabled), .tbtn.on { background: var(--hover); border-color: transparent; color: var(--ink); }
 .tbtn.icon-only { padding: 3px 6px; }
 .tbtn.primary { background: var(--accent); color: #fff; box-shadow: var(--shadow-sm); }
@@ -270,6 +270,7 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .row { display: flex; gap: 6px; align-items: center; }
 .row select, .row input { flex: 1; min-width: 0; }
 .row button { flex: none; }
+.placement { display: grid; grid-template-columns: auto 1fr; gap: 0 14px; }
 .placement .row input.num { flex: 0 0 52px; }
 .placement .row select { flex: 0 0 72px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
@@ -312,6 +313,9 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .orphan-end { color: var(--rem); text-decoration: line-through; }
 
 /* toolbar popover (DC looms) */
+.popover.menu { width: auto; min-width: 190px; padding: 4px; display: flex; flex-direction: column; }
+.menuitem { display: flex; align-items: center; gap: 7px; justify-content: flex-start; border: none; background: transparent; box-shadow: none; padding: 6px 8px; text-align: left; color: var(--ink2); }
+.menuitem:hover { background: var(--hover); color: var(--ink); }
 .popwrap { position: relative; }
 .popover { position: absolute; top: calc(100% + 6px); left: 0; z-index: 1000; width: 250px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); padding: 12px; }
 .pop-title { font-weight: 650; margin-bottom: 10px; }

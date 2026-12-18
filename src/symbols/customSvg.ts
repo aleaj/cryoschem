@@ -30,7 +30,8 @@ const ATTRS = new Set([...GEOMETRY, ...PAINT]);
 /** Properties accepted from a style="" attribute (no geometry: CSS geometry properties are SVG2-only). */
 const STYLE_PROPS = new Set(PAINT.filter((p) => p !== 'transform'));
 
-const BAD_VALUE = /url\s*\(|javascript:|expression\s*\(|[<>]/i;
+/** Also rejects backslashes: CSS escapes (e.g. "\75 rl(") could otherwise spell url( past the check. */
+const BAD_VALUE = /url\s*\(|javascript:|expression\s*\(|[<>\\]/i;
 const BLACK = /^(#000|#000000|black|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\))$/i;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

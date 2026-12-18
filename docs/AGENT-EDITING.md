@@ -82,7 +82,7 @@ When asked to fill in an element from its test report or datasheet (the app's **
 of this, from labelled text only):
 
 1. Find the PDF: the element's `attachments[].file` (unit) or its part's `parts[].attachments[].file`. The path is relative
-   to the datasheets folder (default `datasheets/`; the app's **Datasheets…** dialog, `CRYOSCHEM_DATASHEETS` or
+   to the datasheets folder (default `datasheets/`; the app's **More ▾ → Datasheets folder…** dialog, `CRYOSCHEM_DATASHEETS` or
    `cryoschem.config.json` may point elsewhere), e.g. `units/<unit-id>/report.pdf` or `parts/<part-id>/datasheet.pdf`.
    Read only the PDF you were pointed to.
 2. Decide where each value belongs: a **test report of one unit** → that element (`serial`, `params`, `notes`); a

@@ -17,6 +17,8 @@ export interface ComponentLibrary {
   cables: CablePart[];
   /** Colours of the categories used by `types` (optional; older files have none). Sorted by name. */
   categories?: CategoryDef[];
+  /** Vendor Touchstone files of the parts (Part.touchstone key → text), as Setup.files. Optional. */
+  files?: Record<string, string>;
 }
 
 /** Deterministic JSON (sorted keys; types / parts / cables sorted by id; ports and params keep their order). */
@@ -28,6 +30,7 @@ export function serializeComponentLibrary(lib: ComponentLibrary): string {
     cables: [...lib.cables].sort(byId),
   };
   if (lib.categories?.length) norm.categories = [...lib.categories].sort(byName);
+  if (lib.files && Object.keys(lib.files).length) norm.files = lib.files;
   return JSON.stringify(sortKeys(norm), null, 2) + '\n';
 }
 
@@ -57,9 +60,9 @@ export function parseComponentLibrary(text: string): ComponentLibrary {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch (e) { throw new Error(`Not a JSON file: ${(e as Error).message}`); }
   if (!isObj(raw)) throw new Error('Invalid component library: the file does not contain a JSON object.');
-  let src: { types: unknown; parts: unknown; cables: unknown; categories: unknown };
-  if (raw.schema === COMPONENT_LIBRARY_SCHEMA) src = { types: raw.types, parts: raw.parts, cables: raw.cables, categories: raw.categories };
-  else if (raw.schema === SETUP_SCHEMA) src = { types: raw.customTypes, parts: raw.parts, cables: raw.cables, categories: raw.categories };
+  let src: { types: unknown; parts: unknown; cables: unknown; categories: unknown; files: unknown };
+  if (raw.schema === COMPONENT_LIBRARY_SCHEMA) src = { types: raw.types, parts: raw.parts, cables: raw.cables, categories: raw.categories, files: raw.files };
+  else if (raw.schema === SETUP_SCHEMA) src = { types: raw.customTypes, parts: raw.parts, cables: raw.cables, categories: raw.categories, files: raw.files };
   else throw new Error(`Unsupported file: expected schema "${COMPONENT_LIBRARY_SCHEMA}" or "${SETUP_SCHEMA}", got "${String(raw.schema)}".`);
 
   const types = checkList<CustomTypeDef>(src.types, 'types', (o, w) => {
@@ -92,6 +95,12 @@ export function parseComponentLibrary(text: string): ComponentLibrary {
   }
   const lib: ComponentLibrary = { schema: COMPONENT_LIBRARY_SCHEMA, types, parts, cables };
   if (categories?.length) lib.categories = categories;
+  if (src.files !== undefined) {
+    if (!isObj(src.files) || !Object.values(src.files).every(isStr)) throw new Error('Invalid component library: "files" must map names to text.');
+    // Only the files the parts refer to (a setup file also holds measured data of its units).
+    const keep = Object.entries(src.files).filter(([k]) => parts.some((p) => p.touchstone === k));
+    if (keep.length) lib.files = Object.fromEntries(keep) as Record<string, string>;
+  }
   return lib;
 }
 
@@ -109,6 +118,8 @@ export function libraryFromSetup(setup: Setup): ComponentLibrary {
     parts: setup.parts.filter((p) => custom.has(p.type) && !TYPE_BY_ID[p.type]),
     cables: [...setup.cables],
   };
+  const files = Object.fromEntries(lib.parts.flatMap((p) => (p.touchstone && setup.files?.[p.touchstone] !== undefined ? [[p.touchstone, setup.files[p.touchstone]]] : [])));
+  if (Object.keys(files).length) lib.files = files;
   const categories = (setup.categories ?? []).filter((c) => used.has(c.name));
   if (categories.length) lib.categories = categories;
   return lib;
@@ -162,8 +173,12 @@ export function mergeLibrary(setup: Setup, lib: ComponentLibrary): MergeResult {
   }
 
   const parts = [...setup.parts];
+  const files = { ...(setup.files ?? {}) };
   for (const p0 of lib.parts) {
-    const p = typeRename.has(p0.type) ? { ...p0, type: typeRename.get(p0.type)! } : p0;
+    let p = typeRename.has(p0.type) ? { ...p0, type: typeRename.get(p0.type)! } : p0;
+    // A part's vendor Touchstone file comes along when the library has it; a reference without data is dropped.
+    const tsText = p.touchstone ? lib.files?.[p.touchstone] : undefined;
+    if (p.touchstone && tsText === undefined && files[p.touchstone] === undefined) { const { touchstone: _drop, ...rest } = p; p = rest; }
     const existing = parts.find((x) => x.id === p.id);
     if (existing && same(existing, p)) { skipped.push(`part:${p.id}`); continue; }
     let part = p;
@@ -171,6 +186,12 @@ export function mergeLibrary(setup: Setup, lib: ComponentLibrary): MergeResult {
       const id = uniqueId(p.id, (x) => parts.some((q) => q.id === x));
       part = { ...p, id };
       renamed[`part:${p.id}`] = id;
+    }
+    if (part.touchstone && tsText !== undefined) {
+      const key = `parts/${part.id}/${part.touchstone.split('/').pop()}`;
+      if (files[key] !== undefined && files[key] !== tsText) throw new Error(`Cannot import part "${part.id}": the setup already has a different file ${key}.`);
+      files[key] = tsText;
+      part = { ...part, touchstone: key };
     }
     parts.push(part);
     added.push(`part:${part.id}`);
@@ -199,6 +220,7 @@ export function mergeLibrary(setup: Setup, lib: ComponentLibrary): MergeResult {
   }
 
   const out: Setup = { ...setup, parts, cables };
+  if (Object.keys(files).length) out.files = files;
   if (types.length) out.customTypes = types;
   if (colours.length) out.categories = colours.sort(byName);
   return { setup: out, added, skipped, renamed, keptColours };

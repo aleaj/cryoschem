@@ -45,29 +45,28 @@ describe('S-parameters of the the example setup example', () => {
   it('In 1, RT port → Eccosorb output: sum of the attenuators and connectors', async () => {
     const net = buildNetwork(exampleSetup, { component: 'in1-rt', port: 'rt' }, { component: 'in1-ecco', port: '2' });
     const s = solveAt(net, 1e9);
-    // 20 + 10 + 30 dB attenuators, 0.1 dB Eccosorb, 5 wires × 0.1 dB, 5 passive elements × 0.044 dB (−20 dB RL; the
-    // low-pass is 0 dB in band). The phase-averaged power equals this; the zero-length solution adds the in-phase
-    // reflections (≈ +0.5 dB here).
-    const expected = -(60 + 0.1 + 5 * CONNECTION_LOSS_DB + 5 * -10 * Math.log10(0.99));
+    // 20 + 10 + 30 dB attenuators, 0.1 dB Eccosorb, 5 wires × 0.1 dB; generic elements are matched (the low-pass is
+    // 0 dB in band), so there are no reflections and the ripple band is a single line.
+    const expected = -(60 + 0.1 + 5 * CONNECTION_LOSS_DB);
     const r = await sweep(net, [1e9], 400);
     expect(r.mag['21'][0]).toBeCloseTo(expected, 1);
-    expect(r.band!['21'].min[0]).toBeLessThan(expected);
+    expect(r.band!['21'].min[0]).toBeCloseTo(expected, 6);
+    expect(dB(s[0][0])).toBeLessThan(-200);   // matched: no reflection
     expect(r.band!['21'].max[0]).toBeGreaterThan(dB(s[1][0]) - 1e-9);
     expect(abs(s[1][0])).toBeCloseTo(abs(s[0][1]), 9);   // passive and reciprocal
-    // The 12 GHz low-pass (ideal brick wall) at 15 GHz: −60 dB instead of 0 dB (−0.044 dB), so ≈ −60 dB more.
+    // The 12 GHz low-pass (ideal brick wall) at 15 GHz: −60 dB instead of 0 dB, so −60 dB more.
     const r2 = await sweep(net, [1e9, 11.9e9, 15e9], 400);
     expect(r2.mag['21'][1] - r2.mag['21'][0]).toBeCloseTo(0, 1);
-    expect(r2.mag['21'][2] - r2.mag['21'][0]).toBeCloseTo(-60 - 10 * Math.log10(0.99), 0);
+    expect(r2.mag['21'][2] - r2.mag['21'][0]).toBeCloseTo(-60, 1);
   });
 
-  it('circulator: 0 dB along the circulation; against it −20 dB direct plus −20 dB via the third-port load', () => {
+  it('circulator: 0 dB along the circulation; against it the −20 dB isolation (third-port load matched)', () => {
     const s = chain([
       { id: 'a', type: 'terminal', stage: 'MXC' }, { id: 'c', type: 'circulator', stage: 'MXC' }, { id: 'b', type: 'terminal', stage: 'MXC' },
     ], [['a', 'p', 'c', '1'], ['c', '2', 'b', 'p']]);
     const r = solveAt(buildNetwork(s, { component: 'a', port: 'rt' }, { component: 'b', port: 'rt' }), 6e9);
     expect(dB(r[1][0])).toBeGreaterThan(-0.5);
-    // Two −20 dB paths in phase: 20·log10(0.1 + 0.1) ≈ −14 dB.
-    expect(dB(r[0][1])).toBeCloseTo(-14, 0);
+    expect(dB(r[0][1])).toBeCloseTo(-20.2, 1);
   });
 
   it('switch follows the selected throw', () => {
@@ -81,7 +80,12 @@ describe('S-parameters of the the example setup example', () => {
   });
 
   it('ripple band contains the nominal curve; a cable length gives a known phase', async () => {
-    const net = buildNetwork(exampleSetup, { component: 'in1-rt', port: 'rt' }, { component: 'in1-ecco', port: '2' });
+    // Generic elements are matched: two isolators with a 20 dB return loss give the reflections.
+    const s = chain([
+      { id: 'a', type: 'terminal', stage: 'RT' }, { id: 'i1', type: 'isolator', stage: 'MXC', params: { returnLossDb: 20 } },
+      { id: 'i2', type: 'isolator', stage: 'MXC', params: { returnLossDb: 20 } }, { id: 'b', type: 'terminal', stage: 'RT' },
+    ], [['a', 'p', 'i1', '1'], ['i1', '2', 'i2', '1'], ['i2', '2', 'b', 'p']]);
+    const net = buildNetwork(s, { component: 'a', port: 'rt' }, { component: 'b', port: 'rt' });
     const f = linGrid(1e9, 2e9, 5);
     const r = await sweep(net, f, 16);
     expect(r.band).toBeDefined();
@@ -112,6 +116,11 @@ describe('S-parameters of the the example setup example', () => {
     expect(dB(open[0][0])).toBeGreaterThan(-0.5);
     expect(dB(open[1][1])).toBeGreaterThan(-0.5);
     expect(abs(open[1][0])).toBe(0);
+    // Same with the terminals' wired bottom ports picked: each end looks down its line (the side with the network),
+    // not up into the unwired RT port.
+    const openP = solveAt(buildNetwork(mk(''), { component: 'a', port: 'p' }, { component: 'b', port: 'p' }), 6e9);
+    expect(dB(openP[0][0])).toBeGreaterThan(-0.5);
+    expect(dB(openP[1][1])).toBeGreaterThan(-0.5);
     // Transmission measurement through the chip with "1-2".
     const net = buildNetwork(mk('1-2'), { component: 'a', port: 'rt' }, { component: 'b', port: 'rt' });
     expect(dB(solveAt(net, 6e9)[1][0])).toBeGreaterThan(-1);
@@ -134,9 +143,8 @@ describe('S-parameters of the the example setup example', () => {
     // 1 GHz, outside the circulator band, where the circulator must stay passive.
     for (const f of [1e9, 6e9]) {
       const r = solveAt(buildNetwork(exampleSetup, { component: 'in1-rt', port: 'rt' }, { component: 'circ1', port: '2' }), f);
-      // In-phase reflections (0 length) can add ≈ +0.09 dB per joint above the plain sum of the losses.
-      expect(dB(r[1][0])).toBeLessThan(-59);
-      expect(dB(r[1][0])).toBeGreaterThan(-62);
+      // 60 dB + 7 wires × 0.1 dB; at 1 GHz (two octaves below the band) the passive circulator adds 3 dB.
+      expect(dB(r[1][0])).toBeCloseTo(f === 1e9 ? -63.7 : -60.7, 1);
     }
   });
 });
@@ -195,8 +203,8 @@ describe('temperatures and line temperature', () => {
     let n = nBE(f, 300);
     const step = (tau: number, TK: number) => { n = tau * n + (1 - tau) * nBE(f, TK); };
     const half = 10 ** (-CONNECTION_LOSS_DB / 20);
-    const el = (aDb: number) => 0.99 * 10 ** (-aDb / 10);
-    step(0.99, T.RT);                                     // terminal (0 dB, −20 dB RL)
+    const el = (aDb: number) => 10 ** (-aDb / 10);
+    step(1, T.RT);                                        // terminal (0 dB, matched)
     step(half, T.RT); step(half, T['4K']);                // wire rt–a1
     step(el(20), T['4K']);
     step(half, T['4K']); step(half, T.MXC);               // wire a1–a2

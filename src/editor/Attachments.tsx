@@ -129,8 +129,8 @@ export function AttachmentList({ setup, inst, update }: { setup: Setup; inst: In
       </>}
       <DropZone className="attdrop" onFiles={add}>{(run) => <>
         <button onClick={async () => run(await pickFiles('application/pdf,.pdf'))} disabled={server === false}>Attach PDF…</button>{' '}
-        or drop a PDF here or on the element. Goes to {partT ? 'the part (datasheets describe the model)' : 'this unit'}; stored in the datasheets folder (toolbar: Datasheets…), the setup keeps the relative path.
-        {PDF_TEXT_AVAILABLE && ' After attaching, values read from the PDF are offered for review.'} A Touchstone file (.s2p …) dropped here or on the element becomes this unit's measured S-parameters.
+        <span title={`Stored in the datasheets folder (More ▾ → Datasheets folder…); the setup keeps the relative path.${PDF_TEXT_AVAILABLE ? ' After attaching, values read from the PDF are offered for review.' : ''} A Touchstone file (.s2p …) dropped here or on the element becomes this unit's measured S-parameters.`}>
+          or drop a PDF here. Goes to {partT ? 'the part' : 'this unit'}{PDF_TEXT_AVAILABLE ? '; values found in it are offered for review' : ''}.</span>
       </>}</DropZone>
       {server === false && <div className="error small">{NEEDS_SERVER}</div>}
       {msg && <div className="error small">{msg}</div>}

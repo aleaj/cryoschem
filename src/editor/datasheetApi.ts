@@ -53,7 +53,7 @@ export async function checkFile(file: string): Promise<FileStatus> {
     const r = await fetch(datasheetApiUrl(file), { method: 'HEAD', cache: 'no-store' });
     if (r.status === 404) return { state: 'missing' };
     if (!r.ok) return { state: 'unknown' };
-    return { state: 'ok', bytes: Number(r.headers.get('Content-Length') ?? 0), sha256: r.headers.get('X-Sha256') ?? undefined };
+    return { state: 'ok', bytes: Number(r.headers.get('X-Bytes') ?? 0), sha256: r.headers.get('X-Sha256') ?? undefined };
   } catch { return { state: 'unknown' }; }
 }
 
