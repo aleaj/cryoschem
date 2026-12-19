@@ -26,7 +26,8 @@ separately (`cryoschem/setup@1`).
 - **Click to add**: a click (or Enter) on a palette item adds the component in the middle of the view, next to the
   previous one (never on top of an element); Enter in the palette search adds the first match. Dragging onto a stage still works.
 - **Compact view** on phones and small touch screens: no palette, elements cannot be moved, wired or deleted, tapping an
-  element opens its details as a bottom sheet (label, serial, notes and values stay editable). Desktop windows keep the
+  element opens its details as a bottom sheet (label, serial, notes and values stay editable). Fit view uses the narrow
+  screen (small margins, the stage labels kept clear); Find shows the element above the sheet. Desktop windows keep the
   full editor.
 - **Touchstone 2.0 / 2.1** files are read: `[Number of Ports]`, `[Two-Port Data Order]`, `[Matrix Format]`
   Full/Lower/Upper, rows wrapped over several lines, `[Noise Data]` (read, not used by the simulation). Any file name
@@ -86,12 +87,15 @@ separately (`cryoschem/setup@1`).
   now come only from Touchstone data, a *Return loss* parameter (isolator, circulator), open sample ports and filter
   stop bands.
 - Simpler interface: the toolbar fits on one row (Example and the datasheets folder are under **More ▾**; "Set
-  baseline" is now **Baseline**); the inspector shows the parameters before datasheets and ports, the Ports section
+  baseline" is now **Baseline**; while comparing, the baseline and the number of changes are shown in the status bar,
+  where a click lists the changes and × stops comparing, and the Baseline or Compare… button stays pressed); the inspector shows the parameters before datasheets and ports, the Ports section
   starts collapsed, long help texts became tooltips, the type name is no longer repeated in the header; the ripple
-  band toggle is in the S-parameters tab; duplicate readouts (zoom and compare in the status bar, a second
+  band toggle is in the S-parameters tab; duplicate readouts (zoom in the status bar, a second
   "Delete connection" button, the palette's disabled Export) are gone.
 
 ### Fixed
+- Fit view left a fixed 150 px for the stage labels, so long stage names covered the first line; the margin now follows
+  the label text.
 - Arrow keys on a selected element moved it on screen only (the file, the stage and the wires did not follow). They now
   move the selected elements 5 px (Shift: 20 px), one undo step per burst of presses, and do nothing while a dialog is
   open (React Flow's own arrow-key move, which also ran and snapped to the grid, is switched off).

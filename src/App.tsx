@@ -13,6 +13,7 @@ import { MoreMenu } from './editor/MoreMenu';
 import { ShortcutsHelp } from './editor/ShortcutsHelp';
 import { FindBox } from './editor/FindBox';
 import { useCompact } from './editor/compact';
+import { fitPadding } from './editor/fitPadding';
 import { nextThemePref, setThemePref, useTheme, type ThemePref } from './editor/theme';
 import { Inspector, type Selection } from './editor/Inspector';
 import { checkSetup, checkSummary, type Check } from './model/checks';
@@ -60,8 +61,6 @@ const ExportDialog = lazy(() => import('./editor/ExportDialog').then((m) => ({ d
 // The review dialog and pdf.js load on demand (pdf.js only when a PDF is read); neither is in the single-file build.
 const PdfFillDialog = PDF_TEXT_AVAILABLE ? lazy(() => import('./editor/PdfFillDialog').then((m) => ({ default: m.PdfFillDialog }))) : undefined;
 
-/** Fit the elements (not the bands); room on the left for the sticky stage labels, on the right for element text. */
-const FIT = { padding: { top: '36px', bottom: '48px', left: '150px', right: '140px' } } as const;
 /** A modal dialog (export, component editor, shortcuts …) is open: keys belong to it. The compact sheet and menus don't count. */
 const modalOpen = () => !!document.querySelector('[role="dialog"]:not(.sheet):not(.group-menu)');
 /** React Flow's Delete/Backspace: not while a modal dialog is open (its own listener only skips text fields). */
@@ -220,8 +219,10 @@ function Editor({ initial }: { initial: Setup }) {
   const closeFill = useCallback(() => setFillReq(null), []);
   /** "New component type from a Touchstone file" dialog (a .sNp / Touchstone 2 file dropped on the empty canvas). */
   const [tsTypeReq, setTsTypeReq] = useState<TouchstoneTypeRequest | null>(null);
-  const [baseline, setBaseline] = useState<{ name: string; setup: Setup } | null>(null);
+  /** Compare: a snapshot taken with Baseline, or a setup file chosen with Compare…. */
+  const [baseline, setBaseline] = useState<{ name: string; kind: 'snapshot' | 'file'; setup: Setup } | null>(null);
   const diff = useMemo(() => (baseline ? diffSetups(baseline.setup, setup) : undefined), [baseline, setup]);
+  const nChanges = diff ? Object.keys(diff.components).length + Object.keys(diff.connections).length + Object.keys(diff.definitions ?? {}).length : 0;
   const [menu, setMenu] = useState<MenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   /** Element under a file being dragged over the canvas (highlighted), and the last drop's message. */
@@ -330,13 +331,16 @@ function Editor({ initial }: { initial: Setup }) {
   const onNodesChange: OnNodesChange = useCallback((changes) => setRfNodes((n) => changes.applyTo(n)), []);
 
   const { screenToFlowPosition, fitView, setViewport, zoomIn, zoomOut, zoomTo, getZoom } = useReactFlow();
+  /** Fit padding (not the bands): room for the sticky stage labels on the left, element text on the right; smaller on a phone. */
+  const fitPad = useCallback((sheet = false) => ({ padding: fitPadding(setupRef.current.stages, compactRef.current, sheet) }), []);
+  const initialFit = useMemo(() => fitPad(), [fitPad]);
   /** Fit the elements; an empty setup shows the top of the fridge instead. */
   const nNodes = useRef(0);
   nNodes.current = rfNodes.length;
   const fitAll = useCallback((duration?: number) => {
-    if (nNodes.current) fitView({ ...FIT, duration });
+    if (nNodes.current) fitView({ ...fitPad(), duration });
     else setViewport(EMPTY_VIEW, { duration });
-  }, [fitView, setViewport]);
+  }, [fitView, setViewport, fitPad]);
   // Fit the view once the nodes derived from a document change have been handed to React Flow. If the
   // edit changed nothing (no new nodes), the request expires instead of firing on some later, unrelated edit.
   const fitPending = useRef(false);
@@ -894,7 +898,7 @@ function Editor({ initial }: { initial: Setup }) {
     try { f = await openJsonFile(); } catch (err) { alert((err as Error).message); return; }
     if (!f) return;
     if (!asBaseline) { adoptFile(f); return; }
-    try { setBaseline({ name: f.name, setup: parseSetup(f.text) }); } catch (err) { alert((err as Error).message); }
+    try { setBaseline({ name: f.name, kind: 'file', setup: parseSetup(f.text) }); } catch (err) { alert((err as Error).message); }
   };
   const openRecent = async (r: RecentFile) => {
     let f: Awaited<ReturnType<typeof readRecent>>;
@@ -937,13 +941,13 @@ function Editor({ initial }: { initial: Setup }) {
     else if (el) setSelection({ kind: 'component', id: el });
     const nodes = c.elements.filter((id) => setup.components.some((x) => x.id === id)).map((id) => ({ id }));
     // Keep the zoom when it is already close enough; zoom in to at least 100 % on a single element.
-    if (nodes.length) fitView({ ...FIT, nodes, maxZoom: Math.max(getZoom(), 1), duration: 300 });
-  }, [setup, fitView, getZoom]);
+    if (nodes.length) fitView({ ...fitPad(true), nodes, maxZoom: Math.max(getZoom(), 1), duration: 300 });
+  }, [setup, fitView, getZoom, fitPad]);
   /** Find box: select an element and centre the view on it (zoom at least 100 %). */
   const focusElement = useCallback((id: string) => {
     setSelection({ kind: 'component', id });
-    fitView({ ...FIT, nodes: [{ id }], maxZoom: Math.max(getZoom(), 1), duration: 300 });
-  }, [fitView, getZoom]);
+    fitView({ ...fitPad(true), nodes: [{ id }], maxZoom: Math.max(getZoom(), 1), duration: 300 });
+  }, [fitView, getZoom, fitPad]);
   const loadExample = () => { replace(exampleSetup); setSelection(null); fitSoon(); forgetFile(); };
   return (
     <div className={`app${compact ? ' compact' : ''}`}>
@@ -977,10 +981,12 @@ function Editor({ initial }: { initial: Setup }) {
           <DcLoomsButton onInsert={insertLooms} />
         </nav>
         <nav className="tgroup" aria-label="Versions" data-compact="hide">
-          <button className="tbtn" onClick={() => setBaseline({ name: `snapshot ${new Date().toLocaleTimeString()}`, setup })} title="Set baseline: changes made from now on are highlighted"><Icon name="baseline" />Baseline</button>
-          <button className="tbtn" onClick={() => openSetup(true)} title="Highlight differences against a saved setup file"><Icon name="compare" />Compare…</button>
-          {baseline && <span className="compare-chip" title={`Comparing with ${baseline.name}`}>vs. {baseline.name}
-            <button onClick={() => setBaseline(null)} title="Clear compare" aria-label="Clear compare"><Icon name="clear" size={12} /></button></span>}
+          {/* While comparing, the button that set the baseline stays pressed; what it compares with is in the status bar. */}
+          <button className={`tbtn${baseline?.kind === 'snapshot' ? ' on' : ''}`} aria-pressed={baseline?.kind === 'snapshot'}
+            onClick={() => setBaseline({ name: `snapshot ${new Date().toLocaleTimeString()}`, kind: 'snapshot', setup })}
+            title={baseline?.kind === 'snapshot' ? `Comparing with the ${baseline.name}. Click to take a new snapshot now; clear it in the status bar.` : 'Set baseline: changes made from now on are highlighted'}><Icon name="baseline" />Baseline</button>
+          <button className={`tbtn${baseline?.kind === 'file' ? ' on' : ''}`} aria-pressed={baseline?.kind === 'file'} onClick={() => openSetup(true)}
+            title={baseline?.kind === 'file' ? `Comparing with ${baseline.name}. Click to compare with another file; clear it in the status bar.` : 'Highlight differences against a saved setup file'}><Icon name="compare" />Compare…</button>
         </nav>
         <div className="tgroup right">
           <button className={`tbtn icon-only${findOpen ? ' on' : ''}`} onClick={() => setFindOpen((v) => !v)} aria-pressed={findOpen}
@@ -1023,7 +1029,7 @@ function Editor({ initial }: { initial: Setup }) {
               snapToGrid snapGrid={[5, 5]}
               deleteKeyCode={compact ? null : ['Delete', 'Backspace']} onBeforeDelete={allowDelete}
               minZoom={0.1} maxZoom={3}
-              fitView fitViewOptions={FIT} defaultViewport={EMPTY_VIEW}
+              fitView fitViewOptions={initialFit} defaultViewport={EMPTY_VIEW}
               forceColorMode={theme}
               proOptions={{ hideAttribution: true }}
             >
@@ -1100,6 +1106,10 @@ function Editor({ initial }: { initial: Setup }) {
             title="Setup checks (open ports, line direction, references): click to list them in the setup inspector">{checkCount}</button>)}
         <span>{setup.stages.length} stages</span>
         {(setup.customTypes?.length ?? 0) > 0 && <span>{setup.customTypes!.length} custom type{setup.customTypes!.length === 1 ? '' : 's'}</span>}
+        {baseline && <span className="compare-chip">
+          <button onClick={() => setSelection(null)} title={`Comparing with ${baseline.name}: changes are highlighted. Click to list them in the setup inspector.`}>
+            vs. {baseline.name} · {nChanges ? `${nChanges} change${nChanges === 1 ? '' : 's'}` : 'no changes'}</button>
+          <button className="x" onClick={() => setBaseline(null)} title="Clear compare" aria-label="Clear compare"><Icon name="clear" size={12} /></button></span>}
         <span className="grow" />
         {file && <span className={dirty ? 'warn' : undefined} title={file.handle ? 'Save (Ctrl+S) writes to this file' : 'Downloaded under this name; Save downloads again'}>
           {file.name}{dirty ? ' · unsaved changes' : ' · saved'}</span>}

@@ -117,8 +117,11 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .tbtn.icon-only { padding: 3px 6px; }
 .tbtn.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: var(--shadow-sm); }
 .tbtn.primary:hover:not(:disabled) { background: var(--accent-fill-hover); color: var(--on-accent); }
-.compare-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding: 1px 2px 1px 8px; border-radius: 12px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-ink); font-size: var(--fs-sm); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.compare-chip button { min-height: 18px; padding: 0 3px; border: none; background: transparent; box-shadow: none; color: inherit; border-radius: 9px; }
+/* Compare state in the status bar (App.tsx): "vs. <baseline> · n changes" opens the change list, × clears it. */
+.compare-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 340px; padding: 0 1px 0 2px; border-radius: 10px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-ink); }
+.compare-chip button { min-height: 16px; padding: 0 6px; border: none; background: transparent; box-shadow: none; color: inherit; border-radius: 9px; font: inherit; }
+.compare-chip button:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compare-chip button.x { padding: 0 3px; }
 .compare-chip button:hover:not(:disabled) { background: var(--warn-hover); color: inherit; }
 .main { flex: 1; display: flex; min-height: 0; }
 .canvas { flex: 1; position: relative; background: var(--canvas); min-width: 0; }
@@ -127,7 +130,6 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .statusbar { display: flex; align-items: center; gap: 14px; padding: 0 12px; height: 24px; border-top: 1px solid var(--line); background: var(--panel); color: var(--ink2); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
 .statusbar .grow { flex: 1; }
 .statusbar .warn { color: var(--rem); }
-.statusbar .diffnote { color: var(--warn-ink); }
 
 /* ── palette ─────────────────────────────────────────────────────────── */
 .palette { width: 240px; flex: none; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
