@@ -13,7 +13,7 @@
 </head>
 <body>
   <header class="nav">
-    <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="22" height="22">CryoSchem</a>
+    <a class="brand" href="./"><svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="9" width="48" height="6" rx="2" fill="#e4572e"/><rect x="12" y="19" width="40" height="6" rx="2" fill="#f3a712"/><rect x="16" y="29" width="32" height="6" rx="2" fill="#6cc3a0"/><rect x="20" y="39" width="24" height="6" rx="2" fill="#3a8dde"/><rect x="24" y="49" width="16" height="6" rx="2" fill="#24408e"/><line x1="32" y1="4" x2="32" y2="60" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>CryoSchem</a>
     <nav>
       <a href="#intro">Video</a>
       <a href="#features">Features</a>
@@ -91,13 +91,18 @@
         </div>
         <div class="card">
           <h3>Git-friendly</h3>
-          <p>A setup is one JSON file with stable ids and deterministic order, so it diffs cleanly. Moving elements is not
-            counted as a hardware change.</p>
+          <p>A setup is one JSON file with stable ids and deterministic order, so it diffs cleanly. Compare two versions
+            in the app or with <code>npm run diff</code>: the hardware changes, line by line. Moving elements does not count.</p>
         </div>
         <div class="card">
           <h3>Room-temperature side</h3>
           <p>VNA, OPX+ and Octave, signal sources, mixers, DC sources and twisted-pair looms, wired to the fridge lines
             in the same diagram.</p>
+        </div>
+        <div class="card">
+          <h3>Checks while you draw</h3>
+          <p>Open RF ports, lines without a room-temperature end, isolators and amplifiers wired against the line
+            direction: listed as you edit, one click to the element.</p>
         </div>
         <div class="card">
           <h3>Local first</h3>

@@ -37,8 +37,12 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
 - [Licence](#licence)
 
 ## Features
-- **Stages and lines**: temperature-stage bands (editable names, temperatures, heights), lines with roles (input,
-  output, drive, DC). Infinite canvas, overview map, undo/redo.
+- **Light and dark mode**, or as the system; exports stay black on white.
+- **Stages and lines**: temperature-stage bands (editable names, temperatures, heights, numeric temperature for the
+  simulation), lines with roles (input, output, drive, DC). Infinite canvas, overview map, undo/redo.
+- **Setup checks**: the setup inspector lists errors and warnings (broken references, overlapping elements, open RF
+  ports, lines without an element at RT, isolators or amplifiers wired against the line direction); click one to select
+  it. The status bar shows the count.
 - **Component library**: attenuators, filters, Eccosorb, isolators/circulators, HEMT and TWPA-type amplifiers,
   couplers, switches (SPnT), terminations, samples/devices with configurable port geometry (n-port, PCB 6-port,
   2×6, custom), sample coil, DC looms with thermal anchors and 24-pin breakouts, DC coils, thermometers for
@@ -55,20 +59,24 @@ no stages and no inventory; draw.io draws well and stores custom metadata but kn
 - **Tags** with colours (e.g. a person or an experiment), via right-click.
 - **Cable colours by material** (Al, SS/SS, NbTi, CuNi, Cu, …) for cables set on wires.
 - **PDF datasheets** by drag and drop onto an element, stored in a datasheets folder (never inside the setup file).
+- **Touchstone files** (v1 `.sNp` and v2, e.g. `.ts`) by drag and drop: onto an element to attach them, or onto the
+  empty canvas to make a new component type with the file's ports, a part holding the file and one element (a dialog
+  asks for the name and category first).
 - **Export** to SVG and vector PDF: detailed lab sheet with legend, notes, parts table and title block, or a
   monochrome publication figure at an exact journal width. The lab sheet fills the page height. **Copy image** puts a
   PNG of the diagram on the clipboard.
-- **Version compare**: highlight changes since a baseline or against a saved file. Moving elements is not a hardware
-  change.
+- **Version compare**: highlight changes since a baseline or against a saved file, with a list of the changes grouped by
+  line. Moving elements is not a hardware change.
 - **Save / Save as** to a file of your choice; the open file is **live**: changes made on disk, e.g. by an AI agent
   editing the JSON, appear in the diagram within a second ([Editing with an agent](#editing-with-an-agent)).
 - **Simulation (experimental)**: S-parameters (|S21|, |S12|, |S11|, |S22|) between any two ports picked in the diagram,
   with generic models for every built-in type, cable loss from the COAX CO. cryogenic catalogue, 0.1 dB per connection,
-  −20 dB return loss per port, wires without a length taken as 0 length (optional ripple band with random phases); measured or vendor Touchstone data replace
+  matched ports unless data or a return-loss parameter say otherwise, wires without a length taken as 0 length (optional ripple band with random phases); measured or vendor Touchstone data replace
   the generic model. Also the **line temperature** (thermal photons, T_eff) at the end of an input line, per stage, and the **added noise**
   of an output chain (Friis, from the amplifiers' noise temperature or added photons). Plots can be zoomed and copied.
   All assumptions: [docs/SIMULATION.md](docs/SIMULATION.md).
 - **`npm run check`** validates a setup file (types, ports, wires, stages) and lists the component types.
+- **`npm run diff`** prints what changed between two setup files, grouped by line, for git workflows and pull-request comments.
 - **Standalone app** for Windows, macOS and Linux: one file, nothing to install, opens in your browser.
 
 | Right-click: tags | Room-temperature instruments and DC looms |
@@ -122,7 +130,9 @@ Notes on the source route:
 ## Known limitations
 - **Simulation is experimental.** Generic models are crude placeholders; the solver is checked by unit tests but not
   yet against an independent tool (e.g. scikit-rf). See [docs/SIMULATION.md](docs/SIMULATION.md).
-- Touchstone **v1** (`.sNp`) only; v2 files are not read.
+- Touchstone: S-parameters only (no Y/Z/G/H); Touchstone 2 mixed-mode files (`[Mixed-Mode Order]`) are rejected.
+  Data are used as if referred to 50 Ω: per-port `[Reference]` values that differ are renormalised to 50 Ω, a single
+  reference other than 50 Ω is noted but not converted.
 - Some features need **Chrome or Edge**: saving back to the opened file and live reload (other browsers download
   the file instead). Copying plots and the diagram as images to the clipboard may not work in every browser.
 - Every release is tested automatically on Windows x64, macOS arm64 and Linux x64 (start, serve the app, store and read
@@ -131,7 +141,8 @@ Notes on the source route:
 - The app files are not code-signed, hence the first-start warnings above.
 
 ## Using the editor
-- **Add**: drag a component from the palette (left) onto a stage band. Search the palette by name.
+- **Add**: drag a component from the palette (left) onto a stage band, or click it (Enter from the keyboard) to add it in
+  the middle of the view. Search the palette by name; Enter in the search adds the first match.
 - **Connect**: drag from one port (shown on hover) to another. Drag a wire end onto another port to re-wire it, or onto
   empty canvas to remove it. Delete/Backspace removes the selection.
 - **Inspect**: click an element or wire; the right panel shows everything about it. For an element: label, part
@@ -140,7 +151,15 @@ Notes on the source route:
 - **Right-click** an element or wire: inspect, flip, rotate, tags, copy, cut, duplicate, delete. Right-click on empty
   canvas: paste here.
 - **Keys**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo/redo, Ctrl+S save, Ctrl+C / Ctrl+X / Ctrl+V copy, cut, paste,
-  Ctrl+D duplicate, R / Shift+R rotate, H / V flip horizontally / vertically.
+  Ctrl+D duplicate, Ctrl+F find, R / Shift+R rotate, H / V flip horizontally / vertically, arrow keys move the selection
+  (Shift: further). Press **?** for the full list.
+- **Find** (Ctrl+F or the search button): type part of a label, serial number, part, type, line, tag or note; Enter (or a
+  click) selects the element and centres the view on it.
+- **Dark mode**: the last toolbar button switches light → dark → as the system. Exports and copied images stay black on
+  white.
+- **Phones and small tablets** get a compact view: open a setup or the example, pan and zoom, tap an element for its
+  details (label, serial, notes and values can be edited). Elements cannot be added, moved, wired or deleted there; edit
+  the layout on a computer.
 - **Copy and paste**: copies the selected elements and the wires between them (a wire to an element that is not copied
   is left out). Paste puts them at the mouse pointer; pasting again without moving the mouse steps 20 px down-right.
   A copy is a new physical unit: it gets a new id, and the serial number, measured S-parameters and the unit's own
@@ -235,12 +254,20 @@ datasheets/
 - A setup is one JSON file with sorted keys and stable ids, so it diffs cleanly in git. **Save as…** (Ctrl+Shift+S)
   asks for a name and folder; afterwards **Save** (Ctrl+S) writes back to that file, and so it does for a file loaded
   with **Open…**. The status bar shows the file name and whether there are unsaved changes. This needs Edge or Chrome;
-  in Firefox/Safari Save as asks for a file name and the browser downloads the file. The current state is also
+  in Firefox/Safari Save as asks for a file name and the browser downloads the file. **Recent files** (More ▾, and on
+  an empty canvas) open a file again without the file dialog; the browser asks for permission once per visit (Edge or
+  Chrome only). The current state is also
   autosaved in the browser and restored on reload (shared by all tabs
-  of the same browser: the last write wins).
-- Attached Touchstone (`.sNp`) files are currently embedded in the JSON; PDFs are not (see above).
+  of the same browser: the last write wins; a notice appears when a second tab is open).
+- Attached Touchstone files (`.sNp`, Touchstone 2 `.ts`) are currently embedded in the JSON; PDFs are not (see above).
 - **Baseline** highlights every change made afterwards; **Compare…** diffs against a saved setup file. Layout-only
-  changes (moves, tidy, rotation, tags) are not counted as hardware changes.
+  changes (moves, tidy, rotation, tags) are not counted as hardware changes. Besides elements and wires, edits to custom
+  type definitions (ports, parameters, simulation model), cable types (material, loss), lines and stages are listed.
+  The setup inspector (click empty canvas) lists the changes grouped by line; click one to select it, **Copy** puts the
+  list on the clipboard as Markdown.
+- `npm run diff -- a.json b.json` prints the same changes as text, grouped by line (`Out 3`, `Drive 1`, …; elements without a
+  line under `Other`, definitions last). `--markdown` formats it for a pull-request comment; `npm run diff -- setups/x.json
+  --rev HEAD~1` compares the file with its version in a git revision. Exit code 0: no hardware changes, 1: changes, 2: error.
 - `src/examples/example.json` is the example setup: an illustrative fridge with generic placeholder parts.
 
 ## Editing with an agent
@@ -272,6 +299,7 @@ npm run build        # dist/
 npm run build:single # one self-contained HTML file (no datasheet attachments)
 npm run serve        # build if stale, serve dist/ on 127.0.0.1 with the datasheets store
 npm run build:app    # standalone executable for this machine (-- all: every OS), via Bun; see scripts/build-app.ts
+npm run diff -- a.json b.json   # text diff of two setups (--markdown, or one file with --rev <git revision>)
 npm run notices      # regenerate THIRD-PARTY-NOTICES.md from a production build
 npm run example      # regenerate src/examples/example.json
 ```
@@ -286,7 +314,7 @@ Project layout:
 | `src/layout/` | Node geometry, tidy layout, orthogonal wire router |
 | `src/render/` | SVG/PDF export (pure functions of the setup), paper and journal presets |
 | `src/symbols/` | SVG symbols (shared by canvas and export); sanitiser for user SVG |
-| `src/sim/` | Complex math, Touchstone v1 parser, generic models, cable data, N-port solver, line temperature (see docs/SIMULATION.md) |
+| `src/sim/` | Complex math, Touchstone 1 / 2 parser, generic models, cable data, N-port solver, line temperature (see docs/SIMULATION.md) |
 | `src/editor/` | React Flow canvas, palette, inspector, dialogs |
 | `server/` | Local server: datasheets store (Vite plugin and plain Node), static server, standalone app entry |
 | `scripts/` | `serve`, `check` (setup validation for agents), `build-app` + `smoke-app` (standalone app), `notices`, console banner |

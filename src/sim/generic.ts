@@ -302,6 +302,8 @@ function dataModel(inst: Instance, setup: Setup, rfPorts: string[], net: Network
   const map = order.map((id) => rfPorts.indexOf(id));
   const f0 = net.freqHz[0], f1 = net.freqHz[net.freqHz.length - 1];
   const notes = [`data ${(f0 / 1e9).toPrecision(3)}–${(f1 / 1e9).toPrecision(3)} GHz; held constant outside`];
+  if (net.portRefs) notes.push(`per-port references ${net.portRefs.join(' / ')} Ω in the file; renormalised to ${net.z0} Ω`);
+  else if (net.z0 !== 50) notes.push(`data referred to ${net.z0} Ω, used as if 50 Ω (not renormalised)`);
   if (rfPorts.length > net.nPorts) notes.push(`ports ${rfPorts.filter((_, i) => !map.includes(i)).join(', ')} not in the data (matched loads)`);
   return {
     ports: rfPorts, source, label: `${source}: ${what}`, notes,

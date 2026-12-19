@@ -112,8 +112,8 @@ under "Review notes".
   given by the user), digital delay generator (SRS DG645 connectors from its manual), Rb frequency standard
   (10 MHz outputs, count parameter, no model assumed). Reference ports are on top (rear panel).
 
-## P1 — checks and tests (next)
-- **Setup checks** ("electrical rule check"), shown as a list in the setup inspector with links to the elements:
+## P1 — checks and tests
+- **Setup checks** (done in v1.2, `model/checks.ts`) ("electrical rule check"), shown as a list in the setup inspector with links to the elements:
   unconnected ports on RF elements; RF port with more than one wire; wire to a port that no longer exists (happens
   when the throw count of a switch or the port count of a device is reduced); line without an RT terminal;
   element whose stored stage disagrees with its position; two-port mounted against the line direction (input line
@@ -170,9 +170,9 @@ full S-parameter simulation:
 
 ## P4 — S-parameter chain simulation
 First version done (December 2026, experimental): N-port solver between two picked ports, generic models, cable
-catalogue, ripple band, line temperature; see docs/SIMULATION.md. Still open from the list below: Touchstone 2.0,
-the scikit-rf cross-check, output-line noise (Friis), a per-element temperature override, editing `Stage.temperatureK`
-and the cable `catalog` in the inspector, marking out-of-band regions in the plot.
+catalogue, ripple band, line temperature; see docs/SIMULATION.md. Done since: added noise (Friis),
+Touchstone 2.0 and editing `Stage.temperatureK` (v1.2). Still open: the scikit-rf cross-check, a per-element temperature
+override, marking out-of-band regions in the plot.
 - Path extraction: the user selects two ports, or a whole line, and the app finds the path through the graph.
   Two-ports follow `flow` and `flip`. A circulator or coupler on the path contributes the relevant 2×2 sub-matrix
   (e.g. 1→2 of a circulator), with the other ports terminated in Z0. A switch uses the selected throw,
@@ -182,15 +182,15 @@ and the cable `catalog` in the inspector, marking out-of-band regions in the plo
 - Cascade with `cascade2`. For networks that are not chains (couplers, circulators), move to general
   N-port connection (sub-network growth, or Redheffer star products).
 - Include cable loss: `CablePart.lossDbPerMAt` × length, scaled ∝ √f as a first model, or a Touchstone file per cable type.
-- Touchstone 2.0 keyword syntax is not parsed yet; needed for many current vendor files.
+- ~~Touchstone 2.0~~: done in v1.2 (`sim/touchstone.ts`).
 - Possible Python counterpart (scikit-rf) for cross-checks; read the same setup JSON.
 
 ## P5 — versioning
 - Keep setups in a git repository, one file per cooldown. The JSON is already deterministic.
-- `npm run diff a.json b.json` CLI first: a readable text diff grouped by line ("Out 3: Eccosorb removed,
+- (Done in v1.2: `npm run diff`, `model/diffText.ts`.) `npm run diff a.json b.json` CLI first: a readable text diff grouped by line ("Out 3: Eccosorb removed,
   isolator replaced"), usable in pull-request comments.
-- Then the same changelog view in the app, for any two files.
-- Diff of custom type definitions and parts (currently only instances and connections are compared).
+- (Done in v1.2.) The same changelog view in the app (setup inspector, while comparing), for any two files.
+- (Done in v1.2.) Diff of custom type definitions and parts.
 
 ## P6 — local server, shared library and inventory (needs a decision with the lab)
 Since the app is meant to run locally, a small local Node server (`npm run serve`) would solve several open items
@@ -208,45 +208,44 @@ Installers for Windows, macOS and Linux; symmetric directional coupler; heated l
 directly on a port; Touchstone files by drag and drop; Fill from PDF (review dialog); wires never overlap. Details in
 CHANGELOG.md.
 
-## v1.2 (planned)
-- **Dark mode.** A toggle with three settings: light, dark, or follow the system. The choice is stored per browser,
-  like the autosave. Starting point and work:
-  - The UI colours are already CSS variables in `src/styles.css` (`--ink`, `--bg`, `--panel`, `--line`, `--accent`,
-    …): add a dark set under `[data-theme="dark"]`. About 70 hard-coded colours in `styles.css`, `simPanel.css`,
-    `componentEditor.css` and `exportDialog.css` must first move to variables.
-  - Canvas: React Flow is forced to light (`forceColorMode="light"` in `App.tsx`, see v0.2); switch it with the theme.
-  - Symbols, wires, stage bands, category colours (`model/categories.ts`), cable material colours
-    (`model/materials.ts`) and tag colours: check the contrast on a dark background. Some colours probably need a dark
-    variant; the colours that carry meaning (wire style, materials) must stay distinguishable.
-  - Custom SVG symbols drawn by users in black would disappear on dark: draw `currentColor` or a light backing behind
-    them.
-  - **Export stays light**: SVG/PDF sheets, journal figures and Copy image are always black on white, whatever the
-    UI theme. The export dialog preview must show the light result.
-  - S-parameter, line-temperature and noise plots (`SimPanel`): axes, grid and trace colours per theme. Copied plots
-    stay light.
-  - Landing page (`site/`): optional `prefers-color-scheme: dark` styles; the hero diagram would need inverted strokes.
+## v1.2 (in progress, December 2026)
+Details in CHANGELOG.md.
+- **Dark mode** (done): light / dark / as the system, per browser (`editor/theme.ts`; `index.html` applies it before the
+  first paint). Colours are CSS variables with a dark set under `:root[data-theme='dark']`; React Flow gets
+  `forceColorMode` from the theme. Category and material colours are lightened on dark (`color-mix`: 72 % colour, 28 % white, same
+  hue); WCAG contrast of the mixed palette on the dark canvas ≥ 4.5. Plots use `editor/plotColors.ts`; copied plots are
+  recoloured to light. Exports never use the theme. Landing page: `prefers-color-scheme` only.
+- **Setup checks** (P1, done): `model/checks.ts`, in the setup inspector and the status bar.
+- **Touchstone 2.0** (P4, done) and **component type from a Touchstone file** (from "Later", done).
+- **`npm run diff`** and definitions in the diff (P5, done).
+- **Find** (Ctrl+F), **keyboard shortcuts** list, **compact view** for phones (first step of the phone/tablet item),
+  **click to add** from the palette (also Enter in the palette search).
+- Fill from PDF: HEMT bias values, measurement temperature on text values, couplers from charts (switches: not
+  representable as one file, see docs/SIMULATION.md).
+- Not yet checked in a browser by a person: dark mode in every dialog, the compact view on a real phone.
 
 ## Later
 - DC wiring details: pin-out per loom (pair → connector pins → device pad), per-pair resistance log at RT and at base,
   different cable material per segment (e.g. one material above 4 K, a superconducting one below) as separate cable parts.
 - Passive heat load per stage for coax and DC wiring. Needs sourced thermal-conductivity integrals for each material;
   values must come from a cited source, not defaults.
-- Create a component type from a Touchstone file (N ports from the file, the file attached to a new part).
 - Phone and iPad version. On a phone-sized screen today, the palette and inspector take the full width, leaving no room
   for the canvas. Adding parts relies on HTML5 drag-and-drop, which mobile browsers generally do not support for this.
-  First step: a view-only mode for small screens (open a setup, pan/zoom, tap an element to see its details). Then touch
-  editing for tablets: tap-to-place from the palette instead of drag-and-drop, larger port handles, and the inspector
-  as a bottom sheet. The landing page already works on phones (checked in phone emulation, 2026-12-14).
+  First step done in v1.2: a compact view for small touch screens (`editor/compact.ts`: open a setup, pan/zoom, tap an
+  element to see and edit its details in a bottom sheet; no palette, no moving, wiring or deleting). Click to add from
+  the palette exists on desktop (v1.2). Then touch editing for tablets: the palette in the compact view (with click to
+  add), larger port handles, moving elements by touch. The landing page already works on phones (checked in phone emulation, 2026-12-14).
 
 ## Known limitations / to check
 - Unnamed ports are labelled with their id only on elements with more than three ports. Long port names are
   shortened on the canvas (a 44-wide chip fits about 8 characters); on custom devices with ports on top and on the
   sides, the L1/R1 names can touch the top pads.
-- Autosave is shared by all browser tabs of the app: with two tabs open, the last edit in either tab wins.
+- Autosave is shared by all browser tabs of the app: with two tabs open, the last edit in either tab wins (since v1.2 a
+  notice says so when a second tab is open).
 - Custom SVG symbols: export line widths are not scaled for them (`strokeScale` applies to built-in symbols only).
 - Bundle: the single-file build is ≈ 1.6 MB, of which ≈ 0.4 MB is the embedded PDF font.
 - Reducing the throws of a switch or the ports of a device leaves wires to ports that no longer exist. They are now
-  listed (with delete buttons) in the inspector and not drawn; P1 checks should flag them too.
+  listed (with delete buttons) in the inspector and not drawn; the setup checks (v1.2) flag them too.
 - Custom SVG symbols are sanitised with the browser's DOMParser. A server-side renderer (P2) has no DOMParser and
   currently draws them as "?"; the exporter should run in the browser or bring its own parser.
 - Text inside a custom symbol is mirrored when the element is flipped (flip mirrors top↔bottom).
@@ -255,11 +254,12 @@ CHANGELOG.md.
 - Category colours (Setup.categories, model/categories.ts) are per setup and travel with component libraries; a
   colour whose user category no longer has any type stays in the file (not exported to libraries; no UI yet to
   remove it, since the empty group is hidden in the palette).
-- Each segment of a DC loom repeats the cable name; consider showing the cable label once per line.
+- (Fixed in v1.2) Each segment of a DC loom repeated the cable name; labels are now drawn once per run of one cable
+  (`model/cableRuns.ts`).
 - Tidy layout: a stub on a right-hand side port is placed beyond the host's label, so its wire crosses that label.
 - 86 mm figure: 8 lines of the example give 6.6 pt text (not 7 pt) and ≈ 1 mm symbols; the dialog warns. With DC
   looms, lines 10 units apart nearly merge at the smallest scale.
-- Licence not chosen yet.
+- (Done in v1.1) Licence: MIT (`LICENSE`).
 
 ## Review notes (2026-12-09)
 Changes to the previous roadmap and why:

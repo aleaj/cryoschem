@@ -13,6 +13,20 @@ import type { Setup } from './types';
 
 export interface Problem { level: 'error' | 'warning'; where: string; message: string }
 
+/**
+ * checkTouchstone results per file key, with the text they were computed from. The editor checks the setup on every
+ * edit (model/checks.ts) and parsing a large file takes milliseconds; Setup.files keeps the same strings across edits.
+ */
+const tsCache = new Map<string, { text: string; result: ReturnType<typeof checkTouchstone> }>();
+function checkTouchstoneCached(key: string, text: string): ReturnType<typeof checkTouchstone> {
+  const hit = tsCache.get(key);
+  if (hit && hit.text === text) return hit.result;
+  const result = checkTouchstone(key, text, []);
+  tsCache.set(key, { text, result });
+  if (tsCache.size > 200) tsCache.delete(tsCache.keys().next().value!);
+  return result;
+}
+
 export function validateSetup(s: Setup): Problem[] {
   const out: Problem[] = [];
   const err = (where: string, message: string) => out.push({ level: 'error', where, message });
@@ -34,7 +48,11 @@ export function validateSetup(s: Setup): Problem[] {
     return seen;
   };
   const stageIds = dup('stage', stages.map((x) => x.id));
-  stages.forEach((st) => { if (!(st.height > 0)) err(`stage ${st.id}`, 'height must be > 0'); });
+  stages.forEach((st) => {
+    if (!(st.height > 0)) err(`stage ${st.id}`, 'height must be > 0');
+    const tk = st.temperatureK;
+    if (tk !== undefined && !(typeof tk === 'number' && Number.isFinite(tk) && tk > 0)) err(`stage ${st.id}`, 'temperatureK must be a number > 0 (kelvin)');
+  });
   const compIds = dup('element', components.map((c) => c.id));
   dup('wire', connections.map((w) => w.id));
   const partById = new Map(parts.map((p) => [p.id, p]));
@@ -43,11 +61,11 @@ export function validateSetup(s: Setup): Problem[] {
   const lineIds = dup('line', lines.map((l) => l.id));
   const tagIds = dup('tag', (s.tags ?? []).map((t) => t.id));
   const files = s.files ?? {};
-  /** A Touchstone file in Setup.files: present and readable (ports from the name, *.sNp). */
+  /** A Touchstone file in Setup.files: present and readable (ports from [Number of Ports] for Touchstone 2, else from the name, *.sNp). */
   const checkTs = (at: string, field: string, key: string) => {
     const t = files[key];
     if (t === undefined) { err(at, `${field}: no "${key}" in files`); return; }
-    const r = checkTouchstone(key, t, []);
+    const r = checkTouchstoneCached(key, t);
     if (!r.ok) err(at, `${field}: ${r.error}`);
   };
   dup('custom type', (s.customTypes ?? []).map((t) => t.id));

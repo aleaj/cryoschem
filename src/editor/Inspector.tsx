@@ -3,10 +3,11 @@ import { categoryColor } from '../model/categories';
 import { Icon } from './icons';
 import { allTypes, typeOf } from '../library/registry';
 import type { SetupDiff } from '../model/diff';
+import { DEFINITIONS_GROUP, diffGroups, diffSummary, fmtValue, formatDiff, paramChanges } from '../model/diffText';
 import { MAX_DEVICE_PORTS_PER_SIDE } from '../library/componentTypes';
 import { baseSize, placedPorts, ROTATIONS, rotationOf, SCALE_MAX, SCALE_MIN, scaleOf, transformComponents } from '../layout/geometry';
 import { effectiveParams, isWired, newId, orphanedConnections, partOf, portsOf, typePortsOf } from '../model/resolve';
-import type { CablePart, Connection, Instance, ParamDef, ParamValue, Part, PortDef, Setup } from '../model/types';
+import type { CablePart, Connection, Instance, ParamValue, Part, PortDef, Setup, Stage } from '../model/types';
 import { dataSources } from '../sim/models';
 import { SymbolSvg } from '../symbols/Symbol';
 import { DropZone } from './DropZone';
@@ -23,6 +24,8 @@ import { setPortTerminated, terminationBlocker } from '../model/terminations';
 import { elementAttachments, fileUsed } from '../model/attachments';
 import { CABLE_PRESETS, presetById } from '../library/cables';
 import { CABLE_MODELS, cableLossDbPerM, cableModelOf } from '../sim/cables';
+import { checkSummary, type Check } from '../model/checks';
+import { parseTemperatureK } from '../sim/temperature';
 
 /** One-line loss summary of a cable part for the inspector (6 GHz, 300 K and 4 K). */
 function cableLossHint(c: CablePart): string {
@@ -39,12 +42,20 @@ interface Props {
   selection: Selection;
   diff?: SetupDiff;
   compareName?: string;
+  /** The compared (older) version, for the list of changes in the setup inspector. */
+  compareSetup?: Setup;
   /** One call = one undo step; calls passing the same `coalesce` key within ~1 s merge (typing in a field). */
   update: (fn: (s: Setup) => Setup, coalesce?: string) => void;
   select: (s: Selection) => void;
   /** Tag highlight filter (App state; view only). */
   tagFilter?: string | null;
   setTagFilter?: (id: string | null) => void;
+  /** Setup checks (model/checks.ts), computed by App; listed in the setup inspector and above an element's or wire's inspector. */
+  checks?: Check[];
+  /** Select what a check refers to and centre the view on it. */
+  focusCheck?: (c: Check) => void;
+  /** Compact view (phones): details editable, layout and wiring not (no stage, flip, rotation, scale, deleting). */
+  layoutLocked?: boolean;
 }
 
 export function Inspector(props: Props) {
@@ -160,7 +171,7 @@ function removeConnection(update: Props['update'], id: string) {
  * Wires to a component or port that no longer exists (e.g. after reducing switch throws). React Flow cannot
  * draw them, so this list is the only place they show up. `component` restricts it to wires of one element.
  */
-function OrphanList({ setup, update, component }: Pick<Props, 'setup' | 'update'> & { component?: string }) {
+function OrphanList({ setup, update, component, locked }: Pick<Props, 'setup' | 'update'> & { component?: string; locked?: boolean }) {
   const all = orphanedConnections(setup);
   const list = component ? all.filter((w) => w.from.component === component || w.to.component === component) : all;
   if (!list.length) return null;
@@ -175,14 +186,14 @@ function OrphanList({ setup, update, component }: Pick<Props, 'setup' | 'update'
     </span>
   );
   return (
-    <Section title={`Orphaned wires (${list.length})`} right={list.length > 1
+    <Section title={`Orphaned wires (${list.length})`} right={list.length > 1 && !locked
       ? <button onClick={() => update((s) => ({ ...s, connections: s.connections.filter((c) => !ids.has(c.id)) }))}>delete all</button>
       : undefined}>
       <div className="hint" style={{ marginTop: 0, marginBottom: 4 }}>Connected to a port that no longer exists; not drawn on the canvas.</div>
       <ul className="conns">
         {list.map((w) => (
           <li key={w.id}>{end(w.from)} → {end(w.to)} <span className="muted">({w.id})</span>
-            <button className="xbtn" title="Delete this connection" onClick={() => removeConnection(update, w.id)}>×</button></li>
+            {!locked && <button className="xbtn" title="Delete this connection" onClick={() => removeConnection(update, w.id)}>×</button>}</li>
         ))}
       </ul>
     </Section>
@@ -191,7 +202,7 @@ function OrphanList({ setup, update, component }: Pick<Props, 'setup' | 'update'
 
 // ───────────────────────── component ─────────────────────────
 
-function ComponentInspector({ setup, inst, update, select, diff }: Props & { inst: Instance }) {
+function ComponentInspector({ setup, inst, update, select, diff, checks, layoutLocked }: Props & { inst: Instance }) {
   const type = typeOf(inst.type, setup);
   const part = partOf(inst, setup);
   const eff = effectiveParams(inst, setup);
@@ -267,6 +278,7 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
         ? <>Changed vs. compared version: {d.fields?.flatMap((f) => (f.field === 'params' ? paramChanges(f.before, f.after, type?.params ?? []) : [{ key: f.field, name: f.field, before: fmt(f.before), after: fmt(f.after) }]))
             .map((c) => <div key={c.key}><b>{c.name}</b>: {c.before} → {c.after}</div>)}</>
         : <>{d.kind} vs. compared version</>}</div>}
+      <CheckNotes checks={checks?.filter((c) => c.elements.includes(inst.id)) ?? []} self={inst.label?.trim() || inst.id} />
 
       <Section title="Identity">
         <Field label="Label"><input value={inst.label ?? ''} placeholder="(none)" onChange={(e) => patch({ label: e.target.value || undefined })} /></Field>
@@ -282,7 +294,7 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
         <Field label="Serial number"><input value={inst.serial ?? ''} onChange={(e) => patch({ serial: e.target.value || undefined })} /></Field>
         <div className="row2">
           <Field label="Stage">
-            <select value={inst.stage} onChange={(e) => patch({ stage: e.target.value })}>
+            <select value={inst.stage} onChange={(e) => patch({ stage: e.target.value })} disabled={layoutLocked}>
               {setup.stages.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
           </Field>
@@ -293,11 +305,13 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
             </select>
           </Field>
         </div>
-        <label className="check"><input type="checkbox" checked={!!inst.flip} onChange={(e) => patch({ flip: e.target.checked || undefined })} />
-          {twoPort ? 'Mounted flipped (signal flows upward, port 1 at the bottom)' : 'Flipped vertically (top ↔ bottom)'} <kbd>V</kbd></label>
-        <label className="check"><input type="checkbox" checked={!!inst.flipH} onChange={(e) => patch({ flipH: e.target.checked || undefined })} />
-          Flipped horizontally (left ↔ right; layout only) <kbd>H</kbd></label>
-        <Placement inst={inst} update={update} />
+        {!layoutLocked && <>
+          <label className="check"><input type="checkbox" checked={!!inst.flip} onChange={(e) => patch({ flip: e.target.checked || undefined })} />
+            {twoPort ? 'Mounted flipped (signal flows upward, port 1 at the bottom)' : 'Flipped vertically (top ↔ bottom)'} <kbd>V</kbd></label>
+          <label className="check"><input type="checkbox" checked={!!inst.flipH} onChange={(e) => patch({ flipH: e.target.checked || undefined })} />
+            Flipped horizontally (left ↔ right; layout only) <kbd>H</kbd></label>
+          <Placement inst={inst} update={update} />
+        </>}
       </Section>
 
       {part && (
@@ -407,20 +421,20 @@ function ComponentInspector({ setup, inst, update, select, diff }: Props & { ins
               const other = x.from.component === inst.id && x.from.port === p.id ? x.to : x.from;
               return <li key={x.id + p.id}><span className="pname">{p.label ?? p.id}</span> → <a onClick={() => select({ kind: 'component', id: other.component })}>{nameOf(other.component)}</a> port {portName(other)}
                 {' '}<a className="muted" onClick={() => select({ kind: 'connection', id: x.id })}>[cable]</a>
-                <button className="xbtn" title="Delete this connection" onClick={() => removeConnection(update, x.id)}>×</button></li>;
+                {!layoutLocked && <button className="xbtn" title="Delete this connection" onClick={() => removeConnection(update, x.id)}>×</button>}</li>;
             });
           })}
         </ul>
       </Section>
-      <OrphanList setup={setup} update={update} component={inst.id} />
+      <OrphanList setup={setup} update={update} component={inst.id} locked={layoutLocked} />
 
       <Section title="Notes">
         <textarea rows={3} value={inst.notes ?? ''} onChange={(e) => patch({ notes: e.target.value || undefined })} />
       </Section>
-      <button className="danger" onClick={() => {
+      {!layoutLocked && <button className="danger" onClick={() => {
         update((s) => ({ ...s, components: s.components.filter((c) => c.id !== inst.id), connections: s.connections.filter((c) => c.from.component !== inst.id && c.to.component !== inst.id) }));
         select(null);
-      }}>Delete element</button>
+      }}>Delete element</button>}
     </div>
   );
 }
@@ -645,7 +659,7 @@ function ParamInput({ value, numeric, placeholder, onChange }: {
 
 // ───────────────────────── connection / cable ─────────────────────────
 
-function ConnectionInspector({ setup, conn, update, select, diff }: Props & { conn: Connection }) {
+function ConnectionInspector({ setup, conn, update, select, diff, checks, layoutLocked }: Props & { conn: Connection }) {
   const cable = conn.cable ?? {};
   const cablePart = setup.cables.find((c) => c.id === cable.part);
   const patch = (p: Partial<NonNullable<Connection['cable']>>) => {
@@ -673,7 +687,8 @@ function ConnectionInspector({ setup, conn, update, select, diff }: Props & { co
       <div className="ihead">
         <div><div className="ititle">Connection / cable</div><div className="isub"><code>{conn.id}</code>{tagsOf(setup, conn).map((t) => <span key={t.id} className="cattag" title={`Tag ${t.name}`}><TagChip color={t.color} />{t.name}</span>)}</div></div>
       </div>
-      {d && <div className={`diffbox diff-${d.kind}`}>{d.kind} vs. compared version</div>}
+      {d && <div className={`diffbox diff-${d.kind}`}>{d.kind} vs. compared version{d.fields?.map((f) => <div key={f.field}><b>{f.field}</b>: {fmt(f.before)} → {fmt(f.after)}</div>)}</div>}
+      <CheckNotes checks={checks?.filter((c) => c.wires.includes(conn.id)) ?? []} self={`wire ${conn.id}`} />
       <Section title="Ends">
         <div className="small">{end(conn.from)} port {conn.from.port}</div>
         <div className="small">{end(conn.to)} port {conn.to.port}</div>
@@ -761,35 +776,154 @@ function ConnectionInspector({ setup, conn, update, select, diff }: Props & { co
           {cablePart.notes && <div className="hint">{cablePart.notes}</div>}
         </Section>
       )}
-      <button className="danger" onClick={del}>Delete connection</button>
+      {!layoutLocked && <button className="danger" onClick={del}>Delete connection</button>}
     </div>
+  );
+}
+
+// ───────────────────────── checks ─────────────────────────
+
+const MAX_CHECKS_SHOWN = 60;
+
+/** Setup checks (model/checks.ts), errors first. A click selects the element or wire and centres the view on it. */
+function ChecksSection({ checks, focus }: { checks: Check[]; focus?: (c: Check) => void }) {
+  const summary = checkSummary(checks);
+  return (
+    <Section title={summary ? `Checks (${summary})` : 'Checks'}>
+      {!checks.length ? <div className="small muted">No problems found.</div> : <>
+        <ul className="checklist">
+          {checks.slice(0, MAX_CHECKS_SHOWN).map((c, i) => (
+            <li key={i} className={c.level}>
+              {focus && (c.elements.length || c.wires.length)
+                ? <button onClick={() => focus(c)} title="Select it and show it on the canvas"><b>{c.subject}</b>: {c.message}</button>
+                : <span><b>{c.subject}</b>: {c.message}</span>}
+            </li>
+          ))}
+        </ul>
+        {checks.length > MAX_CHECKS_SHOWN && <div className="hint">{checks.length - MAX_CHECKS_SHOWN} more not shown.</div>}
+      </>}
+    </Section>
+  );
+}
+
+/** The checks concerning one element or wire, shown above its inspector. `self`: its subject, left out of the text. */
+function CheckNotes({ checks, self }: { checks: Check[]; self: string }) {
+  if (!checks.length) return null;
+  return (
+    <ul className="checklist notes">
+      {checks.map((c, i) => <li key={i} className={c.level}><span>{c.subject !== self && <><b>{c.subject}</b>: </>}{c.message}</span></li>)}
+    </ul>
   );
 }
 
 // ───────────────────────── setup overview ─────────────────────────
 
-function SetupInspector({ setup, update, diff, compareName, select, tagFilter, setTagFilter }: Props) {
+const validK = (t: string) => Number.isFinite(Number(t)) && Number(t) > 0;
+
+/**
+ * One row of the stage table: name, temperature text (drawn on the diagram), numeric temperature for the simulation
+ * (Stage.temperatureK; empty = read from the text, see sim/temperature.ts) and band height. A temperature that is not a
+ * number > 0 is not stored: the field keeps the text and says why.
+ */
+function StageRow({ st, patch, update }: { st: Stage; patch: (p: Partial<Stage>) => void; update: Props['update'] }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  // Changed from elsewhere (undo, live reload): drop a draft that no longer matches.
+  useEffect(() => {
+    if (draft !== null && !(draft.trim() === '' ? st.temperatureK === undefined : Number(draft) === st.temperatureK)) setDraft(null);
+  }, [st.temperatureK]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setK = (k: number | undefined) => update((s) => ({
+    ...s,
+    stages: s.stages.map((x) => {
+      if (x.id !== st.id) return x;
+      const { temperatureK: _, ...rest } = x;
+      return k === undefined ? rest : { ...rest, temperatureK: k };
+    }),
+  }), `stage:${st.id}:temperatureK`);
+  const text = draft ?? (st.temperatureK === undefined ? '' : String(st.temperatureK));
+  const bad = text.trim() !== '' && !validK(text);
+  const parsed = parseTemperatureK(st.temperature) ?? parseTemperatureK(st.label);
+  const title = `Temperature of this stage for the simulation (line temperature, noise), kelvin. ${parsed !== undefined
+    ? `Empty: ${parsed} K, read from the text.`
+    : 'Empty, and no temperature in the text: the simulation uses 300 K and says so.'}`;
+  return <>
+    <tr>
+      <td><input value={st.label} onChange={(e) => patch({ label: e.target.value })} /></td>
+      <td><input value={st.temperature} onChange={(e) => patch({ temperature: e.target.value })} /></td>
+      <td><input value={text} inputMode="decimal" placeholder={parsed !== undefined ? String(parsed) : '—'} title={title}
+        className={bad ? 'invalid' : undefined} aria-invalid={bad || undefined} aria-label={`${st.label} temperature for the simulation, K`}
+        onFocus={() => setFocused(true)}
+        onChange={(e) => {
+          const t = e.target.value;
+          setDraft(t);
+          if (t.trim() === '') setK(undefined);
+          else if (validK(t)) setK(Number(t));
+        }}
+        onBlur={() => { setFocused(false); if (!bad) setDraft(null); }} /></td>
+      <td><input type="number" step={10} value={st.height} onChange={(e) => patch({ height: Math.max(40, Number(e.target.value)) })} /></td>
+    </tr>
+    {bad && !focused && <tr><td colSpan={4}><div className="error">{st.label}: “{text}” is not a temperature &gt; 0 K; not saved (the simulation uses {st.temperatureK !== undefined ? `${st.temperatureK} K` : parsed !== undefined ? `${parsed} K from the text` : '300 K'}).</div></td></tr>}
+  </>;
+}
+
+
+/** The changes against the compared version, grouped by line (model/diffText.ts); added and changed items select their element or wire. */
+function ChangesSection({ before, after, diff, name, select }: { before: Setup; after: Setup; diff: SetupDiff; name: string; select: Props['select'] }) {
+  const [copied, setCopied] = useState(false);
+  const groups = diffGroups(before, after, diff);
+  const copy = () => {
+    const text = formatDiff(before, after, { markdown: true, names: [name, after.name] });
+    void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {});
+  };
+  const word = { '+': 'added', '-': 'removed', '~': 'changed' } as const;
+  return (
+    <Section title={`Compared with ${name}`}
+      right={groups.length > 0 ? <button className="sm" onClick={copy} title="Copy the list as Markdown (for a lab log or a pull-request comment)">{copied ? 'Copied' : 'Copy'}</button> : undefined}>
+      <div className="small muted">{diffSummary(diff)}</div>
+      {groups.map((g) => (
+        <div key={g.title} className="changes">
+          <div className="changes-title">{g.title}</div>
+          <ul>
+            {g.items.map((it, i) => (
+              <li key={i} className={`diff-${word[it.mark]}`} title={word[it.mark]}>
+                <span className="changes-mark" aria-label={word[it.mark]}>{it.mark === '-' ? '−' : it.mark}</span>
+                <span>{it.ref ? <button className="linklike" onClick={() => select(it.ref!)}>{it.name}</button> : it.name}{it.mark === '-' && g.title !== DEFINITIONS_GROUP && <span className="muted"> (dashed)</span>}
+                  {it.detail && <span className="changes-detail">{it.detail}</span>}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </Section>
+  );
+}
+
+function SetupInspector({ setup, update, diff, compareName, compareSetup, select, tagFilter, setTagFilter, checks, focusCheck, layoutLocked }: Props) {
   const [showParts, setShowParts] = useState(false);
   const patch = (p: Partial<Setup>) => update((s) => ({ ...s, ...p }), `setup:${Object.keys(p).join()}`);
   const counts = allTypes(setup).map((t) => [t, setup.components.filter((c) => c.type === t.id).length] as const).filter(([, n]) => n);
   const removed = diff ? Object.entries(diff.components).filter(([, v]) => v.kind === 'removed') : [];
-  const nDiff = diff ? Object.keys(diff.components).length + Object.keys(diff.connections).length : 0;
+  const defs = diff ? Object.values(diff.definitions ?? {}) : [];
+  const nDiff = diff ? Object.keys(diff.components).length + Object.keys(diff.connections).length + defs.length : 0;
   return (
     <div className="inspector">
       <div className="ihead"><div><div className="ititle">{setup.name}</div><div className="isub">Click an element or cable to inspect it</div></div></div>
-      <OrphanList setup={setup} update={update} />
-      {diff && (
+      {checks && <ChecksSection checks={checks} focus={focusCheck} />}
+      <OrphanList setup={setup} update={update} locked={layoutLocked} />
+      {diff && compareSetup && <ChangesSection before={compareSetup} after={setup} diff={diff} name={compareName ?? 'previous version'} select={select} />}
+      {diff && !compareSetup && (
         <Section title={`Compared with ${compareName ?? 'previous version'}`}>
           <div className="small">{nDiff === 0 ? 'No hardware changes.' : <>
             <span className="tag diff-added">added {Object.values(diff.components).filter((v) => v.kind === 'added').length}</span>{' '}
             <span className="tag diff-changed">changed {Object.values(diff.components).filter((v) => v.kind === 'changed').length}</span>{' '}
             <span className="tag diff-removed">removed {removed.length}</span>{' '}
-            <span className="muted">· connections ±{Object.keys(diff.connections).length}</span></>}
+            <span className="muted">· connections ±{Object.keys(diff.connections).length}</span>{defs.length > 0 && <span className="muted"> · definitions ±{defs.length}</span>}</>}
           </div>
           {Object.entries(diff.components).filter(([, v]) => v.kind !== 'removed').map(([id, v]) => (
             <div key={id} className="small"><a onClick={() => select({ kind: 'component', id })}>{id}</a> — {v.kind}{v.fields ? `: ${v.fields.map((f) => f.field).join(', ')}` : ''}</div>
           ))}
           {removed.map(([id]) => <div key={id} className="small">{id} — removed (shown dashed)</div>)}
+          {defs.map((d) => <div key={`${d.what}:${d.id}`} className="small">{d.what} {d.name} — {d.kind}{d.details.length ? `: ${d.details.join('; ')}` : ''}</div>)}
         </Section>
       )}
       <Section title="Setup">
@@ -801,13 +935,12 @@ function SetupInspector({ setup, update, diff, compareName, select, tagFilter, s
         <Field label="Notes"><textarea rows={5} value={setup.notes ?? ''} onChange={(e) => patch({ notes: e.target.value || undefined })} /></Field>
       </Section>
       <Section title="Temperature stages">
-        <table className="tbl"><thead><tr><th>Stage</th><th>T</th><th>Band height</th></tr></thead><tbody>
+        <table className="tbl stages"><thead><tr><th>Stage</th><th title="Temperature as shown on the diagram (text)">T</th>
+          <th className="num" title="Temperature used by the simulation, kelvin. Empty: read from the T text (grey value).">T (K)</th>
+          <th className="num" title="Height of the band on the canvas">Height</th></tr></thead><tbody>
           {setup.stages.map((st) => (
-            <tr key={st.id}>
-              <td><input value={st.label} onChange={(e) => patch({ stages: setup.stages.map((x) => x.id === st.id ? { ...x, label: e.target.value } : x) })} /></td>
-              <td><input value={st.temperature} onChange={(e) => patch({ stages: setup.stages.map((x) => x.id === st.id ? { ...x, temperature: e.target.value } : x) })} /></td>
-              <td><input type="number" step={10} value={st.height} onChange={(e) => patch({ stages: setup.stages.map((x) => x.id === st.id ? { ...x, height: Math.max(40, Number(e.target.value)) } : x) })} /></td>
-            </tr>
+            <StageRow key={st.id} st={st} update={update}
+              patch={(p) => patch({ stages: setup.stages.map((x) => x.id === st.id ? { ...x, ...p } : x) })} />
           ))}
         </tbody></table>
       </Section>
@@ -841,13 +974,4 @@ function SetupInspector({ setup, update, diff, compareName, select, tagFilter, s
   );
 }
 
-const fmt = (v: unknown) => (v === undefined ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v));
-/** One line per changed parameter, with its label and unit (e.g. "Attenuation: 20 dB → 23 dB"). */
-function paramChanges(before: unknown, after: unknown, defs: ParamDef[]) {
-  const b = (before ?? {}) as Record<string, unknown>, a = (after ?? {}) as Record<string, unknown>;
-  return [...new Set([...Object.keys(b), ...Object.keys(a)])].filter((k) => fmt(b[k]) !== fmt(a[k])).map((k) => {
-    const def = defs.find((p) => p.key === k);
-    const v = (x: unknown) => (x === undefined || x === '' ? '∅' : `${fmt(x)}${def?.unit ? ` ${def.unit}` : ''}`);
-    return { key: `params.${k}`, name: def?.label ?? k, before: v(b[k]), after: v(a[k]) };
-  });
-}
+const fmt = fmtValue;

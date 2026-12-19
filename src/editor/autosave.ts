@@ -64,3 +64,7 @@ export async function saveAutosave(text: string): Promise<SaveResult> {
     catch (e2) { return { ok: false, error: (e2 as Error)?.message || (e as Error)?.message || 'storage unavailable' }; }
   }
 }
+
+/** Another value in the same IndexedDB store (e.g. the recent-files list, editor/recentFiles.ts). Rejects without IndexedDB. */
+export const getStored = <T>(key: string) => idb<T | undefined>('readonly', (s) => s.get(key));
+export const putStored = (key: string, value: unknown) => idb<unknown>('readwrite', (s) => s.put(value, key)).then(() => undefined);

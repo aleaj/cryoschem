@@ -2,7 +2,11 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { loadAutosave } from './editor/autosave';
+import { initTheme } from './editor/theme';
 import './styles.css';
+
+// index.html sets the theme before the first paint; this covers pages served without that script.
+initTheme();
 
 /** Saves the autosaved setup as a file, so a setup that triggers the error can be attached to a report. */
 async function downloadAutosave() {
@@ -31,7 +35,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error?: Error }
         <p>Your last autosaved setup is kept in this browser. Reload the page to continue from it.
           If the error comes back, please report it with the message below at{' '}
           <a href="https://github.com/aleaj/cryoschem/issues">github.com/aleaj/cryoschem/issues</a>.</p>
-        <pre style={{ whiteSpace: 'pre-wrap', background: '#f1f5f9', padding: 12, borderRadius: 6, fontSize: 12 }}>
+        <pre style={{ whiteSpace: 'pre-wrap', background: 'var(--hover, #f1f5f9)', padding: 12, borderRadius: 6, fontSize: 12 }}>
           {String(error.stack ?? error.message)}
         </pre>
         <button onClick={() => location.reload()}>Reload</button>{' '}

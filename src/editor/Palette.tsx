@@ -13,7 +13,12 @@ import './componentEditor.css';
 
 export const DND_MIME = 'application/x-cryoschem-type';
 
-interface Props { setup: Setup; update: (fn: (s: Setup) => Setup, coalesce?: string) => void }
+interface Props {
+  setup: Setup;
+  update: (fn: (s: Setup) => Setup, coalesce?: string) => void;
+  /** Click or Enter on an item adds one in the middle of the view (also for touch screens without drag and drop). */
+  onAdd?: (typeId: string) => void;
+}
 
 type Notice = { kind: 'info' | 'error'; title: string; lines?: string[] } | null;
 type Menu =
@@ -66,7 +71,7 @@ function loadCollapsed(): Set<string> {
 const matches = (t: ComponentType, q: string) =>
   [t.name, t.category, t.id, t.description ?? ''].some((s) => s.toLowerCase().includes(q));
 
-export function Palette({ setup, update }: Props) {
+export function Palette({ setup, update, onAdd }: Props) {
   const types = useMemo(() => allTypes(setup), [setup]);
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
@@ -180,7 +185,11 @@ export function Palette({ setup, update }: Props) {
         <label className="pal-search">
           <Icon name="search" size={14} />
           <input type="search" value={query} placeholder="Search components" aria-label="Search components"
-            onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }} />
+            onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('');
+              // Enter adds the first match (search, Enter, search, Enter … builds a line without the mouse).
+              else if (e.key === 'Enter' && onAdd && q && groups[0]) { e.preventDefault(); onAdd(groups[0].items[0].id); }
+            }} />
         </label>
       </div>
 
@@ -211,9 +220,12 @@ export function Palette({ setup, update }: Props) {
               {open && (
                 <div className="pgrid">
                   {items.map((t) => (
-                    <div key={t.id} className={`pitem${t.custom ? ' pal-custom' : ''}`} draggable
+                    <div key={t.id} className={`pitem${t.custom ? ' pal-custom' : ''}${color ? ' coloured' : ''}`} draggable
                       style={color ? ({ '--sym-ink': color } as CSSProperties) : undefined}
-                      title={`${t.name}${t.custom ? ` (custom type "${t.id}")` : ''}${t.description ? `\n${t.description}` : ''}\nDrag onto the canvas · right-click for options`}
+                      title={`${t.name}${t.custom ? ` (custom type "${t.id}")` : ''}${t.description ? `\n${t.description}` : ''}\nDrag onto a stage, or click to add it in the middle of the view · right-click for options`}
+                      role={onAdd ? 'button' : undefined} tabIndex={onAdd ? 0 : undefined}
+                      onClick={onAdd ? () => onAdd(t.id) : undefined}
+                      onKeyDown={onAdd ? (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onAdd(t.id); } } : undefined}
                       onDragStart={(e) => { e.dataTransfer.setData(DND_MIME, t.id); e.dataTransfer.effectAllowed = 'move'; }}
                       onContextMenu={(e) => openTypeMenu(e, t)}>
                       <span className="psym"><SymbolSvg symbol={t.symbol} svg={t.svg} size={26} portCount={t.ports({}).length} /></span>
@@ -230,7 +242,7 @@ export function Palette({ setup, update }: Props) {
             </section>
           );
         })}
-        <div className="phint">Drag onto a temperature stage · right-click a component or a group for options</div>
+        <div className="phint">Drag onto a temperature stage, or click to add · right-click a component or a group for options</div>
       </div>
 
       {menu?.kind === 'type' && (

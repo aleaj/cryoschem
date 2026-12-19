@@ -47,6 +47,15 @@ What is in the network:
   "Copy" puts the plot as shown (title, legend, axes) on the clipboard as a 300 dpi PNG.
 - Tab *Models & assumptions* lists, for each element, the model used: *measured* (unit's Touchstone) > *vendor* (part's
   Touchstone) > *generic* (below), and each wire with its loss.
+- Touchstone files (`src/sim/touchstone.ts`): version 1 (`.sNp`, port count from the name) and 2.0 / 2.1 (port count
+  from `[Number of Ports]`, any file name; `[Two-Port Data Order]`, `[Matrix Format]` Full / Lower / Upper, wrapped
+  rows, `[Noise Data]` read but not used). S-parameters only. All data are used as if referred to **50 Ω**: a
+  Touchstone 2 file whose `[Reference]` gives different resistances per port is renormalised to 50 Ω (power waves,
+  real references, S' = K(S − Γ)(I − ΓS)⁻¹K⁻¹); a file with one reference other than 50 Ω (option line `R`, or equal
+  `[Reference]` values) is **not** converted, and the element's notes say so. Touchstone 1.1 per-port `R n1 … np` on
+  the option line is not read (only the first value). Mixed-mode files are rejected.
+- A type made from a Touchstone file dropped on the empty canvas (`src/library/fromTouchstone.ts`) has no generic model
+  (`sim: none`): it is simulated only from its part's file. Data port k is port "k"; a 2-port has flow 1 → 2.
 - Switches have a parameter "Selected throw (simulation)" (default 1).
 
 ### Default assumptions (all *assumed*)
@@ -74,6 +83,34 @@ What is in the network:
 log-frequency from their in-band value at the band edge to 0 dB one octave outside the band; transmission of passive
 parts is unchanged. This shape is *assumed* (real roll-off depends on the part); the out-of-band part of the plot is
 not yet marked in the plot (the *Models* tab lists which elements have a band).
+
+The HEMT parameters *Drain voltage*, *Drain current* and *Gate voltage* record the operating bias; the simulation does
+not use them.
+
+### Touchstone files made from datasheet charts (Fill from PDF)
+A Touchstone file replaces the element's generic model (ports in the type's port order, `model/resolve.ts`
+`dataPortOrder`; two-ports in `flow` order; outside the file's frequency range the end values are held). Fill from PDF
+(`src/model/pdfFill.ts`) makes such files from the curves of vector charts; what a chart does not give is stated in the
+file's `!` header:
+- **Amplifiers**: |S21| from the gain curve; phase, S11, S12, S22 written as 0.
+- **Isolators, circulators, other 2-ports**: transmission, isolation, port match when plotted; the rest 0; phases 0; ports
+  assumed alike.
+- **Directional couplers** (`.s4p`): needs a coupling curve; insertion loss, isolation (or directivity: isolation =
+  coupling − directivity) and return loss when plotted, from any chart at the same temperature. Entries without a curve
+  take the generic coupler's values (lossless through √(1 − |C|²), directivity 20 dB, matched ports). The four ports are
+  assumed alike: through in→out = cpl→iso, coupling in→cpl = out→iso, isolation in→iso = out→cpl, reciprocal. Charts give
+  magnitudes only; the phases are *assumed*: through 0°, coupled and isolated paths 90° (as the generic coupler), reflections
+  90°, i.e. in quadrature with the through path (with reflections in phase with the through path, a matched-looking
+  reciprocal 2-port with |S11|² + |S21|² = 1 would have a gain of |S11| + |S21| > 1 for some input). Where the matrix is not
+  passive (largest singular value > 1, e.g. from reading errors) it is scaled down at that frequency and the file says by
+  how much; when more than 0.5 dB would be needed, no file is proposed (the curves do not fit together as read, e.g. an
+  insertion loss that leaves out the coupled power of a 3 dB hybrid). The phases matter only where several paths or
+  reflections interfere (ripple, a recombined coupled path); between two ports of a coupler whose other ports see matched
+  loads they do not change |S|. Curves named S21,
+  S31, … are not used for couplers, because the vendor's port numbering is not known.
+- **Switches**: no file. A Touchstone file replaces the switch model whatever its *Selected throw*, so a file from an
+  insertion-loss and an isolation curve would freeze one switch state (and a datasheet usually plots one typical throw).
+  Switches keep the generic model.
 
 ### Cables and reflections
 Cable loss per cable type, from the COAX CO., LTD. *Cryogenic catalogue 2022* (values in dB/m, 300 K / 4 K;
@@ -133,8 +170,9 @@ contribution listed.
 
 - Path: from the start port through the elements to the end port (`src/sim/lineTemp.ts`). τ of an element = |S_out,in|²
   of its model (capped at 1). Amplifiers: their gain is not treated as noise (warning shown); the formula is for passive lines.
-- T of an element = the temperature of the stage it is anchored to (its stage in the diagram): `Stage.temperatureK` in the
-  setup file if set, else read from the stage's temperature text ("~10 mK"), else 300 K with a warning.
+- T of an element = the temperature of the stage it is anchored to (its stage in the diagram): `Stage.temperatureK` if set
+  (setup inspector, *Temperature stages*, column *T (K)*; must be a number > 0), else read from the stage's temperature
+  text ("~10 mK"; the empty field shows this value in grey), else 300 K with a warning.
   The source temperature (default: the start element's stage) can be changed in the panel. Planned: a per-element override
   for an attenuator that runs hotter than its plate (Yeh et al., J. Appl. Phys. 121, 224501 (2017), measured such heating).
 - The panel lists photons at the end per origin (source, then each stage) at a chosen frequency (default 6 GHz).
@@ -174,7 +212,8 @@ its term referred to the input and its share at one frequency. Same assumptions 
 (reflections ignored), each element at its stage temperature, half of each wire at each end's temperature.
 
 ## 4. S-parameters from datasheet PDFs (agent workflow)
-An agent reads the PDFs attached to a part and converts S-parameter data to a Touchstone file attached to the part:
+For vector charts, Fill from PDF makes the file in the app (section 1, *Touchstone files made from datasheet charts*).
+Otherwise an agent reads the PDFs attached to a part and converts S-parameter data to a Touchstone file attached to the part:
 - **Numeric tables**: converted as printed. Header names the PDF, page and table.
 - **Plots**: curves are digitised and marked **approximate** in the header ("digitised from <PDF>, p. N, Fig. M;
   estimated uncertainty ±x dB, ±y % in frequency"), and the part's notes get `[digitised]`. Only what is plotted is

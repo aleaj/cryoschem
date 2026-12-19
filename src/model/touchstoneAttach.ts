@@ -1,14 +1,15 @@
 /**
- * Touchstone files (.sNp) dropped or picked for a part (vendor / datasheet data, Part.touchstone) or a physical unit
- * (its measurement, Instance.measured). Pure helpers, Setup → Setup; the browser side is editor/fileDrop.ts.
+ * Touchstone files (.sNp, or Touchstone 2 under any name, e.g. .ts) dropped or picked for a part (vendor / datasheet
+ * data, Part.touchstone) or a physical unit (its measurement, Instance.measured). Pure helpers, Setup → Setup; the
+ * browser side is editor/fileDrop.ts.
  *
  * Unlike PDFs, Touchstone data are text stored in the setup itself (Setup.files, keyed by
  * "parts/<part-id>/<name>" or "measured/<unit-id>/<name>"), so attaching one needs no local server.
- * A file is validated before it is stored: the port count comes from the name (sim/touchstone.ts), the data must
- * parse and fit that port count, and a port count that differs from the element's RF ports is reported (the
+ * A file is validated before it is stored: the port count comes from [Number of Ports] (Touchstone 2) or from the
+ * name (version 1, .sNp; sim/touchstone.ts), the data must parse and fit that port count, and a port count that differs from the element's RF ports is reported (the
  * simulation maps data ports to the element's ports in order; see sim/generic.ts dataModel).
  */
-import { parseTouchstone, portsFromFilename, touchstoneShapeProblem } from '../sim/touchstone';
+import { isTouchstone2, type Network, parseTouchstone, portsFromFilename, touchstoneShapeProblem } from '../sim/touchstone';
 import { fileUsed, isPdf, type AttachTarget } from './attachments';
 import { dataPortOrder, rfPortsOf } from './resolve';
 import type { Instance, Setup } from './types';
@@ -20,18 +21,25 @@ export function isTouchstoneName(name: string): boolean {
   return portsFromFilename(name) !== undefined;
 }
 
+/** How many leading bytes classifyFile needs to recognise a Touchstone 2 file (comment lines before [Version]). */
+export const CLASSIFY_HEAD_BYTES = 65536;
+
 /**
  * What a dropped file is: a PDF by its header (%PDF, not the name, as for attachments), a Touchstone file by its
- * name, else other. `head` = the first bytes of the file (at least 4).
+ * name (*.sNp), or a Touchstone 2 file by its first non-comment line ([Version]) under any name (the spec suggests
+ * .ts, which is also TypeScript, so the content decides), else other. `head` = the first bytes of the file
+ * (at least 4; CLASSIFY_HEAD_BYTES to recognise Touchstone 2 after long comment headers).
  */
 export function classifyFile(name: string, head: Uint8Array): DroppedKind {
   if (isPdf(head)) return 'pdf';
   if (isTouchstoneName(name)) return 'touchstone';
+  if (isTouchstone2(new TextDecoder().decode(head))) return 'touchstone';
   return 'other';
 }
 
 export type TouchstoneCheck =
-  | { ok: true; nPorts: number; points: number; fMinHz: number; fMaxHz: number; /** Port-count warning, if any. */ mismatch?: string }
+  | { ok: true; nPorts: number; points: number; fMinHz: number; fMaxHz: number; /** Port-count warning, if any. */ mismatch?: string;
+    /** How the reference impedance is handled, when it is not a plain 50 Ω (renormalised, or used as 50 Ω). */ refNote?: string }
   | { ok: false; error: string };
 
 /** "4–8 GHz", "250 kHz–1.2 GHz". */
@@ -50,16 +58,23 @@ export function formatFreqRange(f0: number, f1: number): string {
  * the element's RF ports or some data ports cannot be mapped.
  */
 export function checkTouchstone(name: string, text: string, rfPorts: string[], orderFor: (n: number) => string[] = (n) => rfPorts.slice(0, n)): TouchstoneCheck {
-  const n = portsFromFilename(name);
-  if (!n) {
-    return { ok: false, error: `${name}: the number of ports comes from the file name, *.s1p, *.s2p, … (e.g. rename a .snp file to .s2p for 2-port data).` };
+  const v2 = isTouchstone2(text);
+  const byName = portsFromFilename(name);
+  if (!v2 && !byName) {
+    return { ok: false, error: `${name}: the number of ports comes from the file name, *.s1p, *.s2p, … (e.g. rename a .snp file to .s2p for 2-port data). Touchstone 2 files (first line [Version] 2.0 or 2.1) give it in [Number of Ports] and may have any name.` };
   }
-  let net;
-  try { net = parseTouchstone(text, n); } catch (e) { return { ok: false, error: `${name}: ${(e as Error).message}.` }; }
+  let net: Network;
+  try { net = parseTouchstone(text, v2 ? undefined : byName); } catch (e) { return { ok: false, error: `${name}: ${(e as Error).message}.` }; }
+  const n = net.nPorts;
+  if (v2 && byName && byName !== n) {
+    return { ok: false, error: `${name}: [Number of Ports] is ${n}, but the file name says ${byName} ports (.s${byName}p). Rename the file or check its content.` };
+  }
   const shape = touchstoneShapeProblem(text, n);
   if (shape) return { ok: false, error: `${name}: ${shape}` };
   const f = net.freqHz;
   const out: TouchstoneCheck = { ok: true, nPorts: n, points: f.length, fMinHz: f[0], fMaxHz: f[f.length - 1] };
+  const ref = referenceNote(net);
+  if (ref) out.refNote = ref;
   const m = rfPorts.length;
   const order = orderFor(n);
   const ignored = Array.from({ length: n }, (_, k) => k + 1).filter((k) => !rfPorts.includes(order[k - 1]));
@@ -76,6 +91,16 @@ export function checkTouchstone(name: string, text: string, rfPorts: string[], o
       + `The simulation maps the file's ports as ${map}. ${tail}`;
   }
   return out;
+}
+
+/**
+ * Reference impedance note for a parsed file, or undefined for plain 50 Ω data. The simulation treats all data as
+ * referred to 50 Ω (sim/generic.ts dataModel).
+ */
+export function referenceNote(net: Network): string | undefined {
+  if (net.portRefs) return `per-port reference resistances ${net.portRefs.map((r) => `${r}`).join(' / ')} Ω ([Reference]); the data were renormalised to ${net.z0} Ω.`;
+  if (net.z0 !== 50) return `reference resistance ${net.z0} Ω; the simulation uses the data as if referred to 50 Ω (not renormalised).`;
+  return undefined;
 }
 
 /** RF port ids of the element the file is for (DC pins and buses excluded). */

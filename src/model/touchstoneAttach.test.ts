@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { checkTouchstone, checkTouchstoneFor, classifyFile, currentTouchstone, elementRfPorts, formatFreqRange, isTouchstoneName, setTouchstone, touchstoneKey } from './touchstoneAttach';
+import { loadFile } from '../sim/models';
 import type { Setup } from './types';
+import { validateSetup } from './validate';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 // Synthetic data (flat −20 dB), not from any device.
@@ -95,5 +97,38 @@ describe('setTouchstone', () => {
   });
   it('lists the RF ports of an element', () => {
     expect(elementRfPorts(base.components[1], base)).toEqual(['1', '2']);
+  });
+});
+
+describe('Touchstone 2 files', () => {
+  // Synthetic 2-port, flat −20 dB, 12_21 order.
+  const V2 = ['! synthetic', '[Version] 2.1', '# GHz S DB R 50', '[Number of Ports] 2', '[Two-Port Data Order] 12_21',
+    '[Number of Frequencies] 2', '[Network Data]', '4 -30 0 -20 0 -20 0 -30 0', '8 -30 0 -20 0 -20 0 -30 0', '[End]', ''].join('\n');
+  it('are recognised by their [Version] line under any name; .ts code is not', () => {
+    expect(classifyFile('amp.ts', enc(V2))).toBe('touchstone');
+    expect(classifyFile('amp.txt', enc(V2))).toBe('touchstone');
+    expect(classifyFile('code.ts', enc('export const x = 1;\n'))).toBe('other');
+  });
+  it('take the port count from [Number of Ports], not from the name', () => {
+    expect(checkTouchstone('amp.ts', V2, ['1', '2'])).toEqual({ ok: true, nPorts: 2, points: 2, fMinHz: 4e9, fMaxHz: 8e9 });
+    expect(checkTouchstone('amp.s2p', V2, ['1', '2'])).toMatchObject({ ok: true, nPorts: 2 });
+    expect(checkTouchstone('amp.s3p', V2, ['1', '2'])).toMatchObject({ ok: false, error: expect.stringMatching(/\[Number of Ports\] is 2, but the file name says 3 ports/) });
+    expect(checkTouchstone('amp.ts', V2.replace('[End]', ''), ['1', '2'])).toMatchObject({ ok: false, error: expect.stringMatching(/^amp\.ts: No \[End\] line/) });
+  });
+  it('note a reference other than 50 Ω', () => {
+    const r = checkTouchstone('amp.ts', V2.replace('[Network Data]', '[Reference] 50 25\n[Network Data]'), ['1', '2']);
+    expect(r.ok && r.refNote).toMatch(/50 \/ 25 Ω .* renormalised to 50 Ω/);
+    const r75 = checkTouchstone('amp.ts', V2.replace('R 50', 'R 75'), ['1', '2']);
+    expect(r75.ok && r75.refNote).toMatch(/75 Ω; the simulation uses the data as if referred to 50 Ω/);
+  });
+  it('are read by the simulation and pass validateSetup under a .ts key', () => {
+    const s: Setup = {
+      schema: 'cryoschem/setup@1', id: 's', name: 's', stages: [], lines: [], connections: [], cables: [],
+      files: { 'parts/p1/amp.ts': V2 }, parts: [{ id: 'p1', type: 'attenuator', model: 'Fake', touchstone: 'parts/p1/amp.ts' }], components: [],
+    };
+    const net = loadFile(s, 'parts/p1/amp.ts');
+    expect('error' in net ? net.error : net.freqHz).toEqual([4e9, 8e9]);
+    expect(validateSetup(s).filter((p) => p.level === 'error')).toEqual([]);
+    expect(loadFile({ ...s, files: { 'parts/p1/x.ts': '# GHz S DB\n4 -30 0\n' } }, 'parts/p1/x.ts')).toMatchObject({ error: expect.stringMatching(/Cannot infer port count/) });
   });
 });

@@ -12,7 +12,7 @@ export function Logo({ size = 18, title }: { size?: number; title?: string }) {
       {LOGO_STAGES.map((c, i) => (
         <rect key={c} x={8 + i * 4} y={9 + i * 10} width={48 - i * 8} height={6} rx={2} fill={c} />
       ))}
-      <line x1="32" y1="4" x2="32" y2="60" stroke="#1d2433" strokeWidth="2.5" strokeLinecap="round" />
+      <line x1="32" y1="4" x2="32" y2="60" stroke="#1d2433" style={{ stroke: 'var(--logo-line, #1d2433)' }} strokeWidth="2.5" strokeLinecap="round" />
     </svg>
   );
 }

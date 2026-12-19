@@ -2,13 +2,13 @@
  * Files dropped (or picked) for an element: PDFs and Touchstone files, mixed in one drop.
  *  - PDFs (recognised by the %PDF header) are stored in the datasheets folder through the local server and attached
  *    to `pdfTo` (model/attachments.ts); then the "Fill from PDF" review dialog is offered (pdfFillStore.ts).
- *  - A Touchstone file (*.sNp) is validated (parse, shape, port count vs the element's RF ports) and stored in the
+ *  - A Touchstone file (*.sNp, or Touchstone 2 under any name, e.g. *.ts) is validated (parse, shape, port count vs the element's RF ports) and stored in the
  *    setup as `touchstoneTo`'s data (part: vendor / datasheet S-parameters; unit: its measurement). No server needed.
  *    Port-count mismatches and replacing existing data are confirmed by the user first.
  * Everything a drop changes is one undo step. Never throws; the result text is for the user.
  */
 import { addAttachment, formatBytes, type AttachTarget } from '../model/attachments';
-import { checkTouchstoneFor, classifyFile, currentTouchstone, formatFreqRange, touchstoneKey, setTouchstone } from '../model/touchstoneAttach';
+import { checkTouchstoneFor, CLASSIFY_HEAD_BYTES, classifyFile, currentTouchstone, formatFreqRange, touchstoneKey, setTouchstone } from '../model/touchstoneAttach';
 import type { Attachment, Setup } from '../model/types';
 import { datasheetServer, dirFor, NEEDS_SERVER, storePdf } from './datasheetApi';
 import { openPdfFill, PDF_TEXT_AVAILABLE, PDF_TEXT_UNAVAILABLE } from './pdfFillStore';
@@ -56,18 +56,28 @@ export interface DropOptions {
 
 export interface DropResult { ok: boolean; changed: boolean; text: string }
 
-export async function dropFiles(o: DropOptions): Promise<DropResult> {
-  const { setup, update, files } = o;
-  const inst = setup.components.find((c) => c.id === o.instId);
-  if (!inst || !files.length) return { ok: false, changed: false, text: inst ? '' : 'The element no longer exists.' };
+/** Dropped files sorted by kind (PDF by header, Touchstone by name or [Version] line; model/touchstoneAttach.ts). */
+export async function readDropped(files: File[]): Promise<{ pdfs: ReadFile[]; touchstones: { name: string; text: string }[]; other: string[] }> {
   const pdfs: ReadFile[] = [], touchstones: { name: string; text: string }[] = [], other: string[] = [];
   for (const f of files) {
     const bytes = new Uint8Array(await f.arrayBuffer());
-    const kind = classifyFile(f.name, bytes.subarray(0, 8));
+    const kind = classifyFile(f.name, bytes.subarray(0, CLASSIFY_HEAD_BYTES));
     if (kind === 'pdf') pdfs.push({ name: f.name, bytes });
     else if (kind === 'touchstone') touchstones.push({ name: f.name, text: new TextDecoder().decode(bytes) });
     else other.push(f.name);
   }
+  return { pdfs, touchstones, other };
+}
+
+/** Message for files that are neither PDFs nor Touchstone files. */
+export const notAttachable = (names: string[]) =>
+  `Not a PDF (no %PDF header) or Touchstone file (.s1p, .s2p, …, or Touchstone 2 starting with [Version]), not attached: ${names.join(', ')}.`;
+
+export async function dropFiles(o: DropOptions): Promise<DropResult> {
+  const { setup, update, files } = o;
+  const inst = setup.components.find((c) => c.id === o.instId);
+  if (!inst || !files.length) return { ok: false, changed: false, text: inst ? '' : 'The element no longer exists.' };
+  const { pdfs, touchstones, other } = await readDropped(files);
   const done: string[] = [], problems: string[] = [];
 
   // Touchstone: one data set per part / unit.
@@ -91,7 +101,7 @@ export async function dropFiles(o: DropOptions): Promise<DropResult> {
       }
       if (go) {
         ts = { key, text: t.text };
-        done.push(`Set the ${what} to ${t.name} (${r.nPorts} port${r.nPorts > 1 ? 's' : ''}, ${r.points} points, ${formatFreqRange(r.fMinHz, r.fMaxHz)}).${r.mismatch ? ' Port count differs from the element (see inspector).' : ''}`);
+        done.push(`Set the ${what} to ${t.name} (${r.nPorts} port${r.nPorts > 1 ? 's' : ''}, ${r.points} points, ${formatFreqRange(r.fMinHz, r.fMaxHz)}).${r.refNote ? ` Note: ${r.refNote}` : ''}${r.mismatch ? ' Port count differs from the element (see inspector).' : ''}`);
       } else problems.push(`${t.name} not attached.`);
     }
   }
@@ -106,7 +116,7 @@ export async function dropFiles(o: DropOptions): Promise<DropResult> {
       if (atts.length) done.push(`Attached ${atts.map((a) => `${a.name} (${formatBytes(a.bytes)})`).join(', ')} to ${targetName(setup, o.pdfTo)} (datasheets folder).`);
     } else problems.push(`${NEEDS_SERVER} PDF not attached: ${pdfs.map((p) => p.name).join(', ')}.`);
   }
-  if (other.length) problems.push(`Not a PDF (no %PDF header) or Touchstone file (.s1p, .s2p, …), not attached: ${other.join(', ')}.`);
+  if (other.length) problems.push(notAttachable(other));
 
   const changed = !!ts || atts.length > 0;
   if (changed) {
@@ -138,5 +148,5 @@ export function pickFiles(accept: string, multiple = true): Promise<File[]> {
   });
 }
 
-/** File-picker filter for Touchstone files. */
-export const TOUCHSTONE_ACCEPT = '.s1p,.s2p,.s3p,.s4p,.s5p,.s6p,.s7p,.s8p,.s9p';
+/** File-picker filter for Touchstone files (.ts: Touchstone 2; recognised by its [Version] line). */
+export const TOUCHSTONE_ACCEPT = '.s1p,.s2p,.s3p,.s4p,.s5p,.s6p,.s7p,.s8p,.s9p,.s10p,.s11p,.s12p,.ts';

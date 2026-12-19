@@ -19,7 +19,7 @@ export function CurvePreview({ points, yLabel, width = 300, height = 120 }: { po
       <text x={width - M.r} y={height - M.b + 12} textAnchor="end" className="tick">{fmt(x1)}</text>
       <text x={(width + M.l) / 2} y={height - 3} textAnchor="middle" className="axis">Frequency (GHz)</text>
       <text x={10} y={(height - M.b) / 2} textAnchor="middle" className="axis" transform={`rotate(-90 10 ${(height - M.b) / 2})`}>{yLabel}</text>
-      <polyline fill="none" stroke="#2563eb" strokeWidth={1.4} points={points.map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join(' ')} />
+      <polyline fill="none" className="trace" strokeWidth={1.4} points={points.map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join(' ')} />
     </svg>
   );
 }

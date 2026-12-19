@@ -44,4 +44,11 @@ describe('validateSetup', () => {
     expect(w).toMatch(/stage is "MXC" but it is drawn in "RT"/);
     expect(w).toMatch(/overlaps element/);
   });
+
+  it('requires a positive numeric stage temperature when one is set', () => {
+    const at = (temperatureK: unknown) => errors({ ...exampleSetup, stages: exampleSetup.stages.map((st, i) => (i === 1 ? { ...st, temperatureK: temperatureK as number } : st)) });
+    expect(at(45)).toEqual([]);
+    expect(at(0.012)).toEqual([]);
+    for (const bad of [0, -4, Number.NaN, Number.POSITIVE_INFINITY, '4']) expect(at(bad)).toEqual(['stage 50K: temperatureK must be a number > 0 (kelvin)']);
+  });
 });

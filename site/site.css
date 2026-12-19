@@ -9,7 +9,16 @@
   --red: #e4572e;
   --amber: #f3a712;
   --green: #6cc3a0;
-  color-scheme: light;
+  --nav-bg: rgba(251, 251, 250, 0.82);
+  --btn-ink: #fff;
+  color-scheme: light dark;
+}
+/* Dark: follows the system setting. The diagram stays on white, as it is printed (rule at the end of the file). */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e8ebf0; --muted: #9aa5b5; --line: #29313c; --bg: #0e131a; --card: #151b23;
+    --nav-bg: rgba(14, 19, 26, 0.82); --btn-ink: #0e131a;
+  }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -27,7 +36,7 @@ img { max-width: 100%; height: auto; display: block; }
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; justify-content: space-between;
   padding: 14px clamp(20px, 5vw, 56px);
-  background: rgba(251, 251, 250, 0.82);
+  background: var(--nav-bg);
   backdrop-filter: saturate(1.4) blur(10px);
   border-bottom: 1px solid transparent;
   transition: border-color .3s;
@@ -41,7 +50,7 @@ img { max-width: 100%; height: auto; display: block; }
 
 .btn {
   display: inline-block; padding: 12px 22px; border-radius: 999px;
-  background: var(--ink); color: #fff; text-decoration: none; font-weight: 550; font-size: 16px;
+  background: var(--ink); color: var(--btn-ink); text-decoration: none; font-weight: 550; font-size: 16px;
   border: 1px solid var(--ink);
   transition: transform .2s, box-shadow .2s, background .2s;
 }
@@ -149,4 +158,9 @@ footer {
   .diagram { overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 14px; }
   .diagram svg { width: 820px; max-width: none; }
   .scroll-hint { display: block; font-size: 13px; color: var(--muted); margin-top: 10px; }
+}
+
+/* Dark: the diagram card stays white (its drawing uses print colours). Last, so it wins over .diagram above. */
+@media (prefers-color-scheme: dark) {
+  .diagram { background: #fff; border-color: #e6e8ec; }
 }

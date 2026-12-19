@@ -7,7 +7,7 @@ import { parseSetup, serializeSetup } from '../model/serialize';
 import { SETUP_SCHEMA, type Instance, type Setup } from '../model/types';
 import {
   addRotation, baseSize, nodeBox, placedTransform, portLabelLayout, portPosition, ROTATIONS, toPlaced,
-  transformComponents, transformInstance, wiresThroughNodes, type Rotation,
+  moveComponents, transformComponents, transformInstance, wiresThroughNodes, type Rotation,
 } from './geometry';
 import { routeWires, routeWiresReport } from './route';
 import { tidySetup } from './tidy';
@@ -148,6 +148,18 @@ describe('rotation and scale: editing, serialisation, diff', () => {
     for (const id of ids) expect(t.components.find((c) => c.id === id)!.rotation).toBe(90);
     expect(t.components.filter((c) => c.rotation).length).toBe(2);
     expect(transformComponents(s, new Set(), { delta: 90 })).toBe(s);
+  });
+
+  it('moveComponents moves the selection (arrow keys) and updates the stage', () => {
+    const s: Setup = { ...mini([at('a', 'attenuator', { position: { x: 10, y: 95 } }), at('b', 'attenuator', { position: { x: 50, y: 0 } })]),
+      stages: [{ id: 'RT', label: 'RT', temperature: '300 K', height: 100 }, { id: '4K', label: '4K', temperature: '4 K', height: 900 }] };
+    const m = moveComponents(s, new Set(['a']), 5, 20);
+    expect(m.components[0].position).toEqual({ x: 15, y: 115 });
+    expect(m.components[0].stage).toBe('4K');
+    expect(m.components[1]).toBe(s.components[1]);
+    expect(moveComponents(s, new Set(['a']), 0, 0)).toBe(s);
+    expect(moveComponents(s, new Set(), 5, 0)).toBe(s);
+    expect(diffSetups(s, moveComponents(s, new Set(['b']), -5, 0)).components).toEqual({}); // layout only
   });
 
   it('serialisation omits defaults (the example setup file unchanged) and round-trips rotation / scale', () => {

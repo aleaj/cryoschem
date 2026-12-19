@@ -10,13 +10,19 @@ import { ContextMenu, type MenuState } from './editor/ContextMenu';
 import { Logo } from './editor/Logo';
 import { DcLoomsButton } from './editor/DcLoomsButton';
 import { MoreMenu } from './editor/MoreMenu';
+import { ShortcutsHelp } from './editor/ShortcutsHelp';
+import { FindBox } from './editor/FindBox';
+import { useCompact } from './editor/compact';
+import { nextThemePref, setThemePref, useTheme, type ThemePref } from './editor/theme';
 import { Inspector, type Selection } from './editor/Inspector';
+import { checkSetup, checkSummary, type Check } from './model/checks';
+import { cableLabelText, repeatedCableLabels } from './model/cableRuns';
 import { Icon } from './editor/icons';
 import { EditContext, nodeTypes, type ComponentNodeData } from './editor/nodes';
 import { StageBands } from './editor/StageBands';
 import { DND_MIME, Palette } from './editor/Palette';
 import { edgeTypes, WireActions, type WireEdgeData } from './editor/WireEdge';
-import { baseSize, nodeHeight, nodeWidth, placedPorts, portLabelLayout, rotationOf, scaleOf, terminationGlyphs, transformComponents } from './layout/geometry';
+import { baseSize, nodeBox, nodeHeight, nodeWidth, placedPorts, portLabelLayout, rotationOf, scaleOf, moveComponents, terminationGlyphs, transformComponents } from './layout/geometry';
 import { routeWires } from './layout/route';
 import { tidySetup } from './layout/tidy';
 import { defaultParams, typeOf } from './library/registry';
@@ -29,7 +35,9 @@ import { parseSetup, serializeSetup } from './model/serialize';
 import { acceptsWire, isTerminated, setPortTerminated, terminationBlocker } from './model/terminations';
 import { SETUP_SCHEMA, type Connection, type Instance, type PortRef, type Setup } from './model/types';
 import { applyMigration, elementAttachments, embeddedAttachments, formatBytes } from './model/attachments';
-import { dropFiles } from './editor/fileDrop';
+import { dropFiles, notAttachable, readDropped } from './editor/fileDrop';
+import { TouchstoneTypeDialog, type TouchstoneTypeRequest } from './editor/TouchstoneTypeDialog';
+import { checkTouchstone } from './model/touchstoneAttach';
 import { onPdfFill, PDF_TEXT_AVAILABLE, type PdfFillRequest } from './editor/pdfFillStore';
 import { datasheetServer, storeEmbedded } from './editor/datasheetApi';
 import { DatasheetsFolderDialog } from './editor/DatasheetsFolder';
@@ -40,10 +48,12 @@ const simHandleCss = (s: { start?: PortRef; end?: PortRef }) => [[s.start, '#16a
 const SimPanel = lazy(() => import('./editor/SimPanel').then((m) => ({ default: m.SimPanel })));
 import { cableColor } from './model/materials';
 import { loadAutosave, saveAutosave } from './editor/autosave';
+import { otherTabsNotice, watchOtherTabs } from './editor/otherTabs';
 import { validateSetup } from './model/validate';
 import { copyFragment, fragmentOrigin, parseFragment, pasteFragment, type Fragment } from './model/clipboard';
 import { canCopyImage, copyPngToClipboard, svgToPng } from './render/clipboard';
 import { canSaveToFile, downloadText, openJsonFile, saveAs as saveFileAs, writeToHandle, type SetupFile } from './editor/fileAccess';
+import { listRecent, readRecent, rememberRecent, type RecentFile } from './editor/recentFiles';
 
 // Loaded on first use: it pulls in react-dom/server and the exporter.
 const ExportDialog = lazy(() => import('./editor/ExportDialog').then((m) => ({ default: m.ExportDialog })));
@@ -52,9 +62,15 @@ const PdfFillDialog = PDF_TEXT_AVAILABLE ? lazy(() => import('./editor/PdfFillDi
 
 /** Fit the elements (not the bands); room on the left for the sticky stage labels, on the right for element text. */
 const FIT = { padding: { top: '36px', bottom: '48px', left: '150px', right: '140px' } } as const;
+/** A modal dialog (export, component editor, shortcuts …) is open: keys belong to it. The compact sheet and menus don't count. */
+const modalOpen = () => !!document.querySelector('[role="dialog"]:not(.sheet):not(.group-menu)');
+/** React Flow's Delete/Backspace: not while a modal dialog is open (its own listener only skips text fields). */
+const allowDelete = async () => !modalOpen();
 /** View of an empty setup: top of RT near the top edge, x = 0 right of the stage labels. */
 const EMPTY_VIEW = { x: 170, y: 24, zoom: 1 };
 const UI_KEY = 'cryoschem:ui';
+const THEME_NAME: Record<ThemePref, string> = { light: 'light', dark: 'dark', system: 'as the system' };
+const THEME_ICON = { light: 'sun', dark: 'moon', system: 'monitor' } as const;
 
 function loadUi(): { minimap?: boolean } {
   try { return JSON.parse(localStorage.getItem(UI_KEY) ?? '{}') ?? {}; } catch { return {}; }
@@ -135,12 +151,6 @@ function attachmentNames(inst: Instance, s: Setup): string[] | undefined {
   return names.length ? names : undefined;
 }
 
-function cableLabel(c: Connection, s: Setup): string | undefined {
-  const cab = s.cables.find((x) => x.id === c.cable?.part);
-  if (!cab) return c.cable?.lengthM ? `${c.cable.lengthM} m` : undefined;
-  return cab.name + (c.cable?.lengthM ? ` · ${c.cable.lengthM} m` : '');
-}
-
 function Editor({ initial }: { initial: Setup }) {
   // ── document + undo history ────────────────────────────────────────
   const [hist, setHist] = useState<{ past: Setup[]; present: Setup; future: Setup[] }>(() => ({ past: [], present: initial, future: [] }));
@@ -158,8 +168,11 @@ function Editor({ initial }: { initial: Setup }) {
       return { past: merge ? h.past : [...h.past.slice(-99), h.present], present: next, future: [] };
     });
   }, []);
+  /** Counts documents loaded (open, new, example; not a live reload of the same file): the inspector is keyed by it, so half-typed drafts don't carry over. */
+  const [docEpoch, setDocEpoch] = useState(0);
   const replace = useCallback((s: Setup) => {
     lastPush.current = { t: 0 };
+    setDocEpoch((n) => n + 1);
     setHist((h) => ({ past: [...h.past.slice(-99), h.present], present: s, future: [] }));
   }, []);
   const undo = useCallback(() => {
@@ -184,6 +197,11 @@ function Editor({ initial }: { initial: Setup }) {
     return () => { live = false; clearTimeout(t); };
   }, [setup]);
 
+  // Other tabs of the app share the autosave (last write wins): tell the user (editor/otherTabs.ts). Dismissed until the count changes.
+  const [otherTabs, setOtherTabs] = useState(0);
+  const [tabNoteOff, setTabNoteOff] = useState(false);
+  useEffect(() => watchOtherTabs((n) => { setOtherTabs(n); setTabNoteOff(false); }), []);
+
   const [selection, setSelection] = useState<Selection>(null);
   /** Simulation mode (experimental): dragging from a port to another picks the start and end instead of adding a wire. */
   const [sim, setSim] = useState<{ start?: PortRef; end?: PortRef } | null>(null);
@@ -193,11 +211,15 @@ function Editor({ initial }: { initial: Setup }) {
   useEffect(() => { if (tagFilter && !setup.tags?.some((t) => t.id === tagFilter)) setTagFilter(null); }, [setup.tags, tagFilter]);
   const [exportOpen, setExportOpen] = useState(false);
   const [folderOpen, setFolderOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const closeExport = useCallback(() => setExportOpen(false), []);
   /** "Fill from PDF" review dialog (opened via editor/pdfFillStore.ts after a PDF is attached, or from the inspector). */
   const [fillReq, setFillReq] = useState<PdfFillRequest | null>(null);
   useEffect(() => onPdfFill(setFillReq), []);
   const closeFill = useCallback(() => setFillReq(null), []);
+  /** "New component type from a Touchstone file" dialog (a .sNp / Touchstone 2 file dropped on the empty canvas). */
+  const [tsTypeReq, setTsTypeReq] = useState<TouchstoneTypeRequest | null>(null);
   const [baseline, setBaseline] = useState<{ name: string; setup: Setup } | null>(null);
   const diff = useMemo(() => (baseline ? diffSetups(baseline.setup, setup) : undefined), [baseline, setup]);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -232,12 +254,16 @@ function Editor({ initial }: { initial: Setup }) {
   }, [hasEmbedded]);
 
   // ── derive React Flow nodes/edges from the document ────────────────
+  /** Phones and small touch screens: details editable, layout not (editor/compact.ts). */
+  const compact = useCompact();
+  const compactRef = useRef(compact);
+  compactRef.current = compact;
   // Stage bands are not nodes: StageBands draws them in screen space (unbounded canvas).
   const buildNodes = useCallback((): Node[] => {
     const comp = (inst: Instance, s: Setup, ghost = false): Node<ComponentNodeData> => ({
       id: ghost ? `ghost:${inst.id}` : inst.id, type: 'component', position: inst.position,
       selected: !ghost && selection?.kind === 'component' && selection.id === inst.id,
-      draggable: !ghost, selectable: !ghost, connectable: !ghost, deletable: !ghost, zIndex: ghost ? 1 : 2,
+      draggable: !ghost && !compact, selectable: !ghost, connectable: !ghost && !compact, deletable: !ghost && !compact, zIndex: ghost ? 1 : 2,
       data: {
         symbol: typeOf(inst.type, s)?.symbol ?? '', svg: typeOf(inst.type, s)?.svg, flip: !!inst.flip, flipH: !!inst.flipH,
         width: nodeWidth(inst, s), height: nodeHeight(inst, s), ports: portsOf(inst, s), portLabels: portLabelLayout(inst, s),
@@ -258,7 +284,7 @@ function Editor({ initial }: { initial: Setup }) {
       ? baseline.setup.components.filter((c) => diff.components[c.id]?.kind === 'removed').map((c) => comp(c, baseline.setup, true))
       : [];
     return [...ghosts, ...setup.components.map((c) => comp(c, setup))];
-  }, [setup, selection, diff, baseline, dropTarget, tagFilter]);
+  }, [setup, selection, diff, baseline, dropTarget, tagFilter, compact]);
 
   const [rfNodes, setRfNodes] = useState<Node[]>([]);
   // A multi-selection lives only in React Flow (box select, Ctrl+click). Keep it across document edits (e.g.
@@ -303,7 +329,7 @@ function Editor({ initial }: { initial: Setup }) {
   }, []);
   const onNodesChange: OnNodesChange = useCallback((changes) => setRfNodes((n) => changes.applyTo(n)), []);
 
-  const { screenToFlowPosition, fitView, setViewport, zoomIn, zoomOut, zoomTo } = useReactFlow();
+  const { screenToFlowPosition, fitView, setViewport, zoomIn, zoomOut, zoomTo, getZoom } = useReactFlow();
   /** Fit the elements; an empty setup shows the top of the fridge instead. */
   const nNodes = useRef(0);
   nNodes.current = rfNodes.length;
@@ -326,14 +352,17 @@ function Editor({ initial }: { initial: Setup }) {
     setTimeout(() => fitAll(), 60);
   }, [rfNodes, nodesReady, fitAll]);
   // The editor mounts once the autosave has been read (async); fit the restored setup once its nodes are measured.
+  // React Flow gets the nodes one render later (effect above): with none yet, a fit would zoom onto nothing (max zoom).
   const firstFit = useRef(false);
+  const nComponents = setup.components.length;
   useEffect(() => {
-    if (firstFit.current || (nNodes.current && !nodesReady)) return;
+    if (firstFit.current || (nComponents && !(rfNodes.length && nodesReady))) return;
     firstFit.current = true;
     setTimeout(() => fitAll(), 60);
-  }, [nodesReady, fitAll]);
+  }, [nodesReady, fitAll, rfNodes, nComponents]);
   const zoomPct = useViewportStore((s) => Math.round(s.transform[2] * 100));
   const [ui, setUi] = useState(loadUi);
+  const { pref: themePref, theme } = useTheme();
   useEffect(() => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }, [ui]);
 
   const orphanIds = useMemo(() => new Set(orphanedConnections(setup).map((c) => c.id)), [setup]);
@@ -343,6 +372,7 @@ function Editor({ initial }: { initial: Setup }) {
 
   const edges: Edge[] = useMemo(() => {
     // Wires to a port that no longer exists cannot be drawn; the inspector lists them instead.
+    const repeated = repeatedCableLabels(setup); // cable label once per run of the same cable (model/cableRuns.ts)
     const live = setup.connections.filter((c) => !orphanIds.has(c.id)).map((c): Edge<WireEdgeData> => {
       const kind = diff?.connections[c.id]?.kind;
       const ws = wireStyle(c, setup);
@@ -350,15 +380,16 @@ function Editor({ initial }: { initial: Setup }) {
       const dim = !!tagFilter && !c.tags?.includes(tagFilter);
       return {
         id: c.id, source: c.from.component, sourceHandle: c.from.port, target: c.to.component, targetHandle: c.to.port,
-        type: 'wire', selected: selection?.kind === 'connection' && selection.id === c.id,
+        type: 'wire', selected: selection?.kind === 'connection' && selection.id === c.id, deletable: !compact,
         className: [kind ? `diff-${kind}` : '', ws.kind !== 'coax' ? ws.kind : '', color ? 'material' : '', dim ? 'dim' : ''].filter(Boolean).join(' ') || undefined,
-        data: { kind: ws.kind, bus: ws.bus, pairs: ws.pairs, cableLabel: cableLabel(c, setup), route: routes.get(c.id), color },
+        data: { kind: ws.kind, bus: ws.bus, pairs: ws.pairs, cableLabel: repeated.has(c.id) ? undefined : cableLabelText(c, setup), route: routes.get(c.id), color },
       };
     });
     if (!baseline || !diff) return live;
     const exists = new Set(setup.components.map((c) => c.id));
     const ref = (id: string) => (exists.has(id) ? id : `ghost:${id}`);
-    const removed = baseline.setup.connections.filter((c) => diff.connections[c.id]?.kind === 'removed').map((c): Edge<WireEdgeData> => {
+    // Removed wires, and the old place of a reconnected one, as ghosts.
+    const removed = baseline.setup.connections.filter((c) => { const d = diff.connections[c.id]; return d?.kind === 'removed' || !!d?.fields?.some((f) => f.field === 'ends'); }).map((c): Edge<WireEdgeData> => {
       const ws = wireStyle(c, baseline.setup);
       return {
         id: `ghost:${c.id}`, source: ref(c.from.component), sourceHandle: c.from.port, target: ref(c.to.component), targetHandle: c.to.port,
@@ -367,7 +398,7 @@ function Editor({ initial }: { initial: Setup }) {
       };
     });
     return [...live, ...removed];
-  }, [setup, selection, diff, baseline, orphanIds, routes, tagFilter]);
+  }, [setup, selection, diff, baseline, orphanIds, routes, tagFilter, compact]);
 
   // ── interactions ───────────────────────────────────────────────────
   const deleteConnection = useCallback((id: string) => {
@@ -454,6 +485,26 @@ function Editor({ initial }: { initial: Setup }) {
     if (r.text) setDropMsg({ ok: r.ok, text: r.text });
   }, [setup, update]);
 
+  /**
+   * Files dropped on the empty canvas: one Touchstone file is checked and offered as a new component type with a part
+   * holding the file and one element at `at` (TouchstoneTypeDialog; nothing changes before the user confirms).
+   * PDFs and anything else only get a message (they are attached by dropping them on an element).
+   */
+  const offerTypeFromTouchstone = useCallback(async (files: File[], at: { x: number; y: number }) => {
+    const { pdfs, touchstones, other } = await readDropped(files);
+    const notes: string[] = [];
+    if (pdfs.length) notes.push(`Drop a PDF onto an element to attach it (${pdfs.map((p) => p.name).join(', ')}).`);
+    if (other.length) notes.push(notAttachable(other));
+    if (touchstones.length > 1) notes.push(`Several Touchstone files dropped (${touchstones.map((t) => t.name).join(', ')}): drop one at a time to make a component type from it, or drop it onto an element to attach it.`);
+    else if (touchstones.length === 1) {
+      const t = touchstones[0];
+      const r = checkTouchstone(t.name, t.text, []);
+      if (!r.ok) notes.push(`Cannot make a component type from it: ${r.error}`);
+      else setTsTypeReq({ fileName: t.name, text: t.text, nPorts: r.nPorts, points: r.points, fMinHz: r.fMinHz, fMaxHz: r.fMaxHz, refNote: r.refNote, at });
+    } else if (!notes.length) notes.push('Drop a PDF or a Touchstone file onto an element to attach it, or a Touchstone file onto the empty canvas to make a component type from it.');
+    if (notes.length) setDropMsg({ ok: false, text: notes.join(' ') });
+  }, []);
+
   /** Element (not ghost) under a drag event, from the DOM (works for rotated / scaled nodes too). */
   const nodeUnder = (e: DragEvent): string | null => {
     const id = (e.target as HTMLElement | null)?.closest?.('.react-flow__node')?.getAttribute('data-id');
@@ -464,7 +515,8 @@ function Editor({ initial }: { initial: Setup }) {
     e.preventDefault();
     if (hasFiles(e)) {
       const id = nodeUnder(e);
-      e.dataTransfer.dropEffect = id ? 'copy' : 'none';
+      // On an element: attach. On the empty canvas: a Touchstone file can become a new component type.
+      e.dataTransfer.dropEffect = 'copy';
       setDropTarget((t) => (t === id ? t : id));
     } else e.dataTransfer.dropEffect = 'move';
   }, []);
@@ -472,25 +524,23 @@ function Editor({ initial }: { initial: Setup }) {
     if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as globalThis.Node | null)) setDropTarget(null);
   }, []);
 
-  const onDrop = useCallback((e: DragEvent) => {
-    e.preventDefault();
-    if (hasFiles(e) && e.dataTransfer.files.length) {
-      setDropTarget(null);
-      const id = nodeUnder(e);
-      if (!id) { setDropMsg({ ok: false, text: 'Drop a PDF or a Touchstone file (.s2p …) onto an element to attach it.' }); return; }
-      void attachFiles(Array.from(e.dataTransfer.files), id);
-      return;
-    }
-    const typeId = e.dataTransfer.getData(DND_MIME);
-    if (!typeId || !typeOf(typeId, setup)) return;
-    const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+  /** A new element of `typeId` centred on flow point `p`; `cascade` moves it off elements already there. Selects it. */
+  const placeNew = useCallback((typeId: string, p: { x: number; y: number }, cascade = false) => {
     const id = newId(typeId, setup.components.map((c) => c.id));
     update((s) => {
       if (!typeOf(typeId, s) || s.components.some((c) => c.id === id)) return s;
       const inst: Instance = { id, type: typeId, stage: stageAt(p.y, s), position: { x: 0, y: 0 }, params: defaultParams(typeId, s) };
       if (!Object.keys(inst.params!).length) delete inst.params;
-      // Centre the box (its real size) under the cursor.
+      // Centre the box (its real size) on the point.
       const pos = { x: Math.round(p.x - nodeWidth(inst, s) / 2), y: Math.round(p.y - nodeHeight(inst, s) / 2) };
+      // Step right (20 px) until its box clears every other box by 10 px, so it never lands on an earlier element.
+      const boxes = cascade ? s.components.map((c) => nodeBox(c, s)) : [];
+      const hits = () => {
+        const b = nodeBox({ ...inst, position: pos }, s);
+        return boxes.some((q) => b.x < q.x + q.width + 10 && q.x < b.x + b.width + 10 && b.y < q.y + q.height + 10 && q.y < b.y + b.height + 10);
+      };
+      for (let i = 0; i < 60 && hits(); i++) pos.x += 20;
+      inst.stage = stageAt(pos.y + nodeHeight(inst, s) / 2, s);
       inst.position = pos;
       // Assign to the line whose elements are in the same column, if any.
       const near = s.components.filter((c) => c.line && Math.abs(c.position.x - pos.x) < 30)
@@ -499,7 +549,28 @@ function Editor({ initial }: { initial: Setup }) {
       return { ...s, components: [...s.components, inst] };
     });
     setSelection({ kind: 'component', id });
-  }, [screenToFlowPosition, update, setup, attachFiles]);
+  }, [update, setup]);
+
+  const onDrop = useCallback((e: DragEvent) => {
+    e.preventDefault();
+    if (hasFiles(e) && e.dataTransfer.files.length) {
+      setDropTarget(null);
+      const id = nodeUnder(e);
+      if (!id) { void offerTypeFromTouchstone(Array.from(e.dataTransfer.files), screenToFlowPosition({ x: e.clientX, y: e.clientY })); return; }
+      void attachFiles(Array.from(e.dataTransfer.files), id);
+      return;
+    }
+    const typeId = e.dataTransfer.getData(DND_MIME);
+    if (!typeId || !typeOf(typeId, setup)) return;
+    placeNew(typeId, screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+  }, [screenToFlowPosition, setup, attachFiles, offerTypeFromTouchstone, placeNew]);
+
+  /** Click or Enter on a palette item: the new element goes to the middle of the view (next to earlier ones). */
+  const addFromPalette = useCallback((typeId: string) => {
+    const r = document.querySelector('.canvas')?.getBoundingClientRect();
+    if (!r) return;
+    placeNew(typeId, screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }), true);
+  }, [screenToFlowPosition, placeNew]);
 
   const onEdgeContextMenu = useCallback((e: ReactMouseEvent, edge: Edge) => {
     e.preventDefault();
@@ -566,6 +637,7 @@ function Editor({ initial }: { initial: Setup }) {
     const inDialog = () => !!document.querySelector('.xd, [role="dialog"]');
     const onCopy = (e: ClipboardEvent, cut: boolean) => {
       if (editable(e.target) || inDialog() || window.getSelection()?.toString()) return;
+      if (cut && compactRef.current) return; // compact view: no layout edits
       const ids = selectedIds();
       const frag = clipOps.current.copySelection(ids);
       if (!frag) return;
@@ -574,7 +646,7 @@ function Editor({ initial }: { initial: Setup }) {
       if (cut) clipOps.current.deleteSel(ids);
     };
     const onPaste = (e: ClipboardEvent) => {
-      if (editable(e.target) || inDialog()) return;
+      if (editable(e.target) || inDialog() || compactRef.current) return;
       const text = e.clipboardData?.getData('text/plain') ?? '';
       const frag = parseFragment(text) ?? (text ? undefined : clipRef.current ?? undefined);
       if (!frag) return;
@@ -644,6 +716,10 @@ function Editor({ initial }: { initial: Setup }) {
 
   // ── setup file: the file the setup was opened from / saved to (Save writes back to it when the browser allows) ──
   const [file, setFile] = useState<SetupFile | undefined>();
+  /** Recently opened or saved files (Chromium only: file handles in IndexedDB, editor/recentFiles.ts). */
+  const [recent, setRecent] = useState<RecentFile[]>([]);
+  const refreshRecent = useCallback(() => { void listRecent().then(setRecent); }, []);
+  useEffect(refreshRecent, [refreshRecent]);
   /** Serialised setup as last written to / read from `file` (for the unsaved-changes mark). */
   const [fileText, setFileText] = useState<string | undefined>();
   // Live reload: the open file is polled (File System Access handle) and changes made on disk, e.g. by an agent
@@ -656,13 +732,15 @@ function Editor({ initial }: { initial: Setup }) {
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
   const dirty = useMemo(() => !!file && fileText !== serializeSetup(setup), [file, fileText, setup]);
+  // Tab title: file (or setup) name, with a dot while there are unsaved changes.
+  useEffect(() => { document.title = `${dirty ? '● ' : ''}${file?.name ?? (setup.name || 'Untitled')} — CryoSchem`; }, [dirty, file, setup.name]);
   const saveAsFile = useCallback(async () => {
     const text = serializeSetup(setup);
     try {
       const f = await saveFileAs(file?.name ?? `${setup.id}.json`, text);
-      if (f) { setFile(f); setFileText(text); diskText.current = text; setConflict(null); }
+      if (f) { setFile(f); setFileText(text); diskText.current = text; setConflict(null); void rememberRecent(f.handle).then(refreshRecent); }
     } catch (err) { alert(`Save as failed: ${(err as Error).message}`); }
-  }, [setup, file]);
+  }, [setup, file, refreshRecent]);
   const saveFile = useCallback(async () => {
     const text = serializeSetup(setup);
     if (file?.handle) {
@@ -741,7 +819,17 @@ function Editor({ initial }: { initial: Setup }) {
     const h = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable) return;
+      // A modal dialog (export, component editor, shortcuts …) has the keys; the compact sheet and menus don't count.
+      if (modalOpen()) return;
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); setKeysOpen(true); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault(); setFindOpen(true);
+        const box = document.querySelector<HTMLInputElement>('.findbox input'); // already open: back to its input
+        box?.focus(); box?.select();
+        return;
+      }
       // H / V: mirror the selected elements left↔right / top↔bottom (one undo step; all take the first one's new state).
+      if (compact && ['h', 'v', 'r', 'd'].includes(e.key.toLowerCase())) return; // compact view: no layout edits
       if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.toLowerCase() === 'h' || e.key.toLowerCase() === 'v')) {
         const ids = selectedIds();
         if (ids.size) {
@@ -768,17 +856,51 @@ function Editor({ initial }: { initial: Setup }) {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [undo, redo, setup, update, selectedIds, simOn]);
+  }, [undo, redo, setup, update, selectedIds, simOn, compact]);
 
+  // Arrow keys: move the selected elements 5 px (Shift: 20 px); a burst of presses is one undo step. Capture phase, and the
+  // event stops here: React Flow's own keyboard move (focused node or selection box) would move only its copy of the nodes,
+  // snapped to the grid, so the drawing and the document would disagree until the next redraw.
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+      if (!arrow || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Only with the focus on the canvas (or nowhere): in the find list, a menu, the inspector or the palette arrows keep their use.
+      const t = e.target as HTMLElement | null;
+      if (t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA' || t?.tagName === 'SELECT' || t?.isContentEditable) return;
+      const inFlow = !!t?.closest?.('.react-flow');
+      if (!(t === document.body || inFlow)) return;
+      if (inFlow) e.stopPropagation(); // also behind a dialog (the node keeps the focus) and in the compact view
+      if (compact || modalOpen()) return; // compact view: no layout edits
+      const ids = selectedIds();
+      if (!ids.size) return;
+      e.preventDefault();
+      const k = e.shiftKey ? 20 : 5;
+      update((s) => moveComponents(s, ids, arrow[0] * k, arrow[1] * k), 'nudge');
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [update, selectedIds, compact]);
+
+  /** Make an opened file the document (Open…, a recent file); it goes first in the recent files. */
+  const adoptFile = (f: SetupFile & { text: string }) => {
+    let s: Setup;
+    try { s = parseSetup(f.text); } catch (err) { alert(`${f.name}: ${(err as Error).message}`); return; }
+    replace(s); setSelection(null); fitSoon(); setFile({ name: f.name, handle: f.handle }); setFileText(serializeSetup(s)); diskText.current = f.text; diskMod.current = 0; setConflict(null); setLive(null);
+    void rememberRecent(f.handle).then(refreshRecent);
+  };
   const openSetup = async (asBaseline: boolean) => {
     let f: Awaited<ReturnType<typeof openJsonFile>>;
     try { f = await openJsonFile(); } catch (err) { alert((err as Error).message); return; }
     if (!f) return;
-    try {
-      const s = parseSetup(f.text);
-      if (asBaseline) setBaseline({ name: f.name, setup: s });
-      else { replace(s); setSelection(null); fitSoon(); setFile({ name: f.name, handle: f.handle }); setFileText(serializeSetup(s)); diskText.current = f.text; diskMod.current = 0; setConflict(null); setLive(null); }
-    } catch (err) { alert((err as Error).message); }
+    if (!asBaseline) { adoptFile(f); return; }
+    try { setBaseline({ name: f.name, setup: parseSetup(f.text) }); } catch (err) { alert((err as Error).message); }
+  };
+  const openRecent = async (r: RecentFile) => {
+    let f: Awaited<ReturnType<typeof readRecent>>;
+    try { f = await readRecent(r); } catch (err) { alert((err as Error).message); refreshRecent(); return; }
+    if (f) adoptFile(f);
+    else alert(`The browser did not allow reading ${r.name}. Use Open… to pick it again.`);
   };
 
   const insertLooms = (looms: number, pairs: number) => {
@@ -804,82 +926,112 @@ function Editor({ initial }: { initial: Setup }) {
     const port = ports.length > 1 ? `.${ports.find((p) => p.id === r.port)?.label ?? r.port}` : '';
     return `${c?.label || r.component}${port}`;
   }, [setup]);
+  // Setup checks (model/checks.ts): a few ms even on large setups (Touchstone checks are cached in validate.ts).
+  const checks = useMemo(() => checkSetup(setup), [setup]);
+  const checkCount = useMemo(() => checkSummary(checks), [checks]);
+  /** Select what a check refers to (a wire problem: the wire; else its first element) and centre the view on it. */
+  const focusCheck = useCallback((c: Check) => {
+    const wire = c.rule === 'validate' && c.wires.find((id) => setup.connections.some((w) => w.id === id));
+    const el = c.elements.find((id) => setup.components.some((x) => x.id === id));
+    if (wire) setSelection({ kind: 'connection', id: wire });
+    else if (el) setSelection({ kind: 'component', id: el });
+    const nodes = c.elements.filter((id) => setup.components.some((x) => x.id === id)).map((id) => ({ id }));
+    // Keep the zoom when it is already close enough; zoom in to at least 100 % on a single element.
+    if (nodes.length) fitView({ ...FIT, nodes, maxZoom: Math.max(getZoom(), 1), duration: 300 });
+  }, [setup, fitView, getZoom]);
+  /** Find box: select an element and centre the view on it (zoom at least 100 %). */
+  const focusElement = useCallback((id: string) => {
+    setSelection({ kind: 'component', id });
+    fitView({ ...FIT, nodes: [{ id }], maxZoom: Math.max(getZoom(), 1), duration: 300 });
+  }, [fitView, getZoom]);
   const loadExample = () => { replace(exampleSetup); setSelection(null); fitSoon(); forgetFile(); };
   return (
-    <div className="app">
+    <div className={`app${compact ? ' compact' : ''}`}>
       <header className="toolbar">
         <div className="brand" title="CryoSchem — dilution-refrigerator wiring diagrams">
           <span className="brand-mark"><Logo size={20} /></span>
           CryoSchem <span className="ver">v{APP_VERSION}</span>
         </div>
         <nav className="tgroup" aria-label="File">
-          <button className="tbtn" onClick={() => { replace(blankSetup()); setSelection(null); setBaseline(null); fitSoon(); forgetFile(); }} title="New empty setup (Undo restores the current one)"><Icon name="new" />New</button>
+          <button className="tbtn" data-compact="hide" onClick={() => { replace(blankSetup()); setSelection(null); setBaseline(null); fitSoon(); forgetFile(); }} title="New empty setup (Undo restores the current one)"><Icon name="new" />New</button>
           <button className="tbtn" onClick={() => openSetup(false)} title="Open a setup file (.json)"><Icon name="open" />Open…</button>
-          <button className="tbtn" onClick={() => void saveFile()}
+          <button className="tbtn" data-compact="hide" onClick={() => void saveFile()}
             title={file?.handle ? `Save to ${file.name} (Ctrl+S)` : canSaveToFile() ? 'Save the setup as a JSON file (Ctrl+S); asks for name and folder the first time' : 'Download the setup as JSON (Ctrl+S)'}>
             <Icon name="save" />Save</button>
-          <button className="tbtn" onClick={() => void saveAsFile()} title="Save under a new name or in another folder (Ctrl+Shift+S)"><Icon name="save" />Save as…</button>
+          <button className="tbtn" data-compact="hide" onClick={() => void saveAsFile()} title="Save under a new name or in another folder (Ctrl+Shift+S)"><Icon name="save" />Save as…</button>
           <MoreMenu items={[
+            ...recent.slice(0, 6).map((r) => ({ group: 'Recent files', label: <><Icon name="open" /><span className="ellip">{r.name}</span></>,
+              title: `Open ${r.name} again (last opened or saved ${new Date(r.at).toLocaleString()})`, onClick: () => void openRecent(r) })),
             { label: <><Icon name="example" />Load example</>, title: 'Load the example setup', onClick: loadExample },
             { label: <><Icon name="open" />Datasheets folder…</>, title: 'Where attached PDFs (datasheets) are stored on this PC; can be changed', onClick: () => setFolderOpen(true) },
+            { label: <><Icon name="keyboard" />Keyboard shortcuts</>, title: 'List of keyboard and mouse shortcuts (?)', onClick: () => setKeysOpen(true) },
           ]} />
         </nav>
-        <nav className="tgroup" aria-label="Edit">
+        <nav className="tgroup" aria-label="Edit" data-compact="hide">
           <button className="tbtn icon-only" onClick={undo} disabled={!hist.past.length} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
           <button className="tbtn icon-only" onClick={redo} disabled={!hist.future.length} title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo"><Icon name="redo" /></button>
         </nav>
-        <nav className="tgroup" aria-label="Layout">
+        <nav className="tgroup" aria-label="Layout" data-compact="hide">
           <button className="tbtn" onClick={() => { update((s) => tidySetup(s)); fitSoon(); }}
             title="Align columns and rows, straighten wires. Layout only, not a hardware change."><Icon name="tidy" />Tidy</button>
           <DcLoomsButton onInsert={insertLooms} />
         </nav>
-        <nav className="tgroup" aria-label="Versions">
+        <nav className="tgroup" aria-label="Versions" data-compact="hide">
           <button className="tbtn" onClick={() => setBaseline({ name: `snapshot ${new Date().toLocaleTimeString()}`, setup })} title="Set baseline: changes made from now on are highlighted"><Icon name="baseline" />Baseline</button>
           <button className="tbtn" onClick={() => openSetup(true)} title="Highlight differences against a saved setup file"><Icon name="compare" />Compare…</button>
           {baseline && <span className="compare-chip" title={`Comparing with ${baseline.name}`}>vs. {baseline.name}
             <button onClick={() => setBaseline(null)} title="Clear compare" aria-label="Clear compare"><Icon name="clear" size={12} /></button></span>}
         </nav>
         <div className="tgroup right">
-          <button className={`tbtn${simOn ? ' on' : ''}`} onClick={() => setSim(simOn ? null : {})} aria-pressed={simOn}
+          <button className={`tbtn icon-only${findOpen ? ' on' : ''}`} onClick={() => setFindOpen((v) => !v)} aria-pressed={findOpen}
+            title="Find an element by label, serial number, part, type or line (Ctrl+F)" aria-label="Find"><Icon name="search" /></button>
+          <button className={`tbtn${simOn ? ' on' : ''}`} data-compact="hide" onClick={() => setSim(simOn ? null : {})} aria-pressed={simOn}
             title="Simulation (experimental): S-parameters and line temperature between two ports. Click the start port, then the end port (or drag from one to the other). Esc leaves."><Icon name="simulate" />Simulate<sup className="exp-mark">β</sup></button>
-          <button className="tbtn" onClick={() => void copyImage()} disabled={!canCopyImage() || copyState === 'busy'}
+          <button className="tbtn" data-compact="hide" onClick={() => void copyImage()} disabled={!canCopyImage() || copyState === 'busy'}
             title={canCopyImage() ? 'Copy the wiring diagram to the clipboard as a PNG (publication figure, 200 dpi). Export… → Copy image uses the options chosen there.' : 'This browser cannot put images on the clipboard'}>
             <Icon name={copyState === 'done' ? 'check' : 'copy'} />{copyState === 'done' ? 'Copied' : copyState === 'busy' ? 'Copying…' : 'Copy image'}</button>
-          <button className="tbtn primary" onClick={() => setExportOpen(true)} title="SVG / PDF: lab sheet (A4/A3) or journal figure"><Icon name="export" />Export…</button>
+          <button className="tbtn primary" data-compact="hide" onClick={() => setExportOpen(true)} title="SVG / PDF: lab sheet (A4/A3) or journal figure"><Icon name="export" />Export…</button>
+          <button className="tbtn icon-only" onClick={() => setThemePref(nextThemePref(themePref))} aria-label={`Theme: ${THEME_NAME[themePref]}`}
+            title={`Theme: ${THEME_NAME[themePref]}. Click for ${THEME_NAME[nextThemePref(themePref)]}. Exports and copied images stay black on white.`}>
+            <Icon name={THEME_ICON[themePref]} /></button>
         </div>
       </header>
+      {otherTabs > 0 && !tabNoteOff && <div className="tabnote" role="status">
+        <span>{otherTabsNotice(otherTabs)}</span>
+        <button className="tabnote-x" onClick={() => setTabNoteOff(true)} title="Dismiss" aria-label="Dismiss">✕</button>
+      </div>}
       <div className="main">
-        <Palette setup={setup} update={update} />
+        {!compact && <Palette setup={setup} update={update} onAdd={simOn ? undefined : addFromPalette} />}
         <div className={`canvas${simOn ? ' sim-mode' : ''}`} onClickCapture={onSimClick} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
           onMouseMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY, inside: true }; }}
           onMouseLeave={() => { pointer.current = { ...pointer.current, inside: false }; }}>
           <WireActions.Provider value={wireActions}>
-           <EditContext.Provider value={update}>
+           <EditContext.Provider value={compact ? null : update}>
             <ReactFlow
               nodes={rfNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
               onNodesChange={onNodesChange} onNodeDragStop={onNodeDragStop}
               onConnect={onConnect} onDelete={onDelete} isValidConnection={isValidConnection}
-              edgesReconnectable={!simOn} reconnectRadius={reconnectRadius}
+              edgesReconnectable={!simOn && !compact} reconnectRadius={reconnectRadius}
+              nodesDraggable={!compact} nodesConnectable={!compact}
               onReconnectStart={onReconnectStart} onReconnect={onReconnect} onReconnectEnd={onReconnectEnd}
               onNodeClick={(_, n) => n.type === 'component' && !n.id.startsWith('ghost:') && setSelection({ kind: 'component', id: n.id })}
               onEdgeClick={(_, e) => !e.id.startsWith('ghost:') && setSelection({ kind: 'connection', id: e.id })}
               onPaneClick={() => setSelection(null)}
-              onEdgeContextMenu={onEdgeContextMenu} onNodeContextMenu={onNodeContextMenu}
-              onPaneContextMenu={onPaneContextMenu} onMoveStart={closeMenu}
+              onEdgeContextMenu={compact ? undefined : onEdgeContextMenu} onNodeContextMenu={compact ? undefined : onNodeContextMenu}
+              onPaneContextMenu={compact ? undefined : onPaneContextMenu} onMoveStart={closeMenu}
               connectionMode={ConnectionMode.Loose}
               snapToGrid snapGrid={[5, 5]}
-              deleteKeyCode={['Delete', 'Backspace']}
+              deleteKeyCode={compact ? null : ['Delete', 'Backspace']} onBeforeDelete={allowDelete}
               minZoom={0.1} maxZoom={3}
               fitView fitViewOptions={FIT} defaultViewport={EMPTY_VIEW}
-              forceColorMode="light"
+              forceColorMode={theme}
               proOptions={{ hideAttribution: true }}
             >
               <StageBands stages={setup.stages} />
-              <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="rgba(71, 85, 105, .28)" bgColor="transparent" />
-              {ui.minimap && (
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1} bgColor="transparent" />
+              {ui.minimap && !compact && (
                 <MiniMap pannable zoomable position="bottom-left" ariaLabel="Overview"
-                  nodeColor={(n) => (n.data as ComponentNodeData).color ?? '#94a3b8'} nodeBorderRadius={2}
-                  maskColor="rgba(241, 245, 249, .7)" />
+                  nodeColor={(n) => (n.data as ComponentNodeData).color ?? '#94a3b8'} nodeBorderRadius={2} />
               )}
               <Panel position="bottom-right" className="zoombar">
                 <button onClick={() => zoomOut({ duration: 150 })} title="Zoom out (scroll wheel)" aria-label="Zoom out"><Icon name="minus" /></button>
@@ -897,10 +1049,17 @@ function Editor({ initial }: { initial: Setup }) {
           {setup.components.length === 0 && (
             <div className="empty-state">
               <div className="empty-title">Empty setup</div>
-              <div>Drag components from the palette onto a temperature stage,<br />then connect their ports by dragging from one port to another.</div>
+              {compact ? <div>Open a setup file, or load the example.<br />Editing needs a larger screen.</div>
+                : <div>Drag components from the palette onto a temperature stage (or click one to add it here),<br />then connect their ports by dragging from one port to another.</div>}
               <div className="empty-actions">
                 <button className="tbtn" onClick={loadExample}><Icon name="example" />Load the example setup</button>
               </div>
+              {recent.length > 0 && <div className="empty-recent">
+                <div>Recent files</div>
+                {recent.slice(0, 5).map((r, i) => <button key={i} className="linklike" onClick={() => void openRecent(r)}
+                  title={`Open ${r.name} (last opened or saved ${new Date(r.at).toLocaleString()})`}>{r.name}</button>)}
+              </div>}
+              <div className="empty-keys">Press <kbd>?</kbd> for keyboard shortcuts.</div>
             </div>
           )}
           {sim && <style>{simHandleCss(sim)}</style>}
@@ -919,14 +1078,26 @@ function Editor({ initial }: { initial: Setup }) {
             <button onClick={() => setConflict(null)} title="Keep the setup shown here; the next Save overwrites the file">Keep mine</button>
           </div>}
           {dropMsg && <div className={`drop-msg${dropMsg.ok ? '' : ' warn'}`} role="status" onClick={() => setDropMsg(null)}>{dropMsg.text}</div>}
+          {findOpen && <FindBox setup={setup} onPick={focusElement} onClose={() => setFindOpen(false)} />}
         </div>
-        <Inspector setup={setup} selection={selection} diff={diff} compareName={baseline?.name} update={update} select={setSelection}
-          tagFilter={tagFilter} setTagFilter={setTagFilter} />
+        {(() => {
+          const inspector = <Inspector key={docEpoch} layoutLocked={compact} setup={setup} selection={selection} diff={diff} compareName={baseline?.name} compareSetup={baseline?.setup} update={update} select={setSelection}
+            tagFilter={tagFilter} setTagFilter={setTagFilter} checks={checks} focusCheck={focusCheck} />;
+          // Compact layout: the inspector is a bottom sheet while something is selected.
+          if (!compact) return inspector;
+          return selection && <div className="sheet" role="dialog" aria-label="Details">
+            <button className="sheet-x" onClick={() => setSelection(null)} aria-label="Close" title="Close">×</button>{inspector}</div>;
+        })()}
       </div>
       <footer className="statusbar">
+        {compact && <span title="Phones and small touch screens: no palette, and elements cannot be moved or wired. Tap an element for its details; edit the layout on a computer.">Compact view</span>}
         <span>{setup.components.length} element{setup.components.length === 1 ? '' : 's'}</span>
         <span>{nWires} wire{nWires === 1 ? '' : 's'}</span>
         {orphanIds.size > 0 && <span className="warn" title="Wires to a port that no longer exists; listed in the setup inspector">{orphanIds.size} orphaned</span>}
+        {checkCount && (compact
+          ? <span className={`checks${checks.some((c) => c.level === 'error') ? ' error' : ''}`}>{checkCount}</span>
+          : <button className={`checks${checks.some((c) => c.level === 'error') ? ' error' : ''}`} onClick={() => setSelection(null)}
+            title="Setup checks (open ports, line direction, references): click to list them in the setup inspector">{checkCount}</button>)}
         <span>{setup.stages.length} stages</span>
         {(setup.customTypes?.length ?? 0) > 0 && <span>{setup.customTypes!.length} custom type{setup.customTypes!.length === 1 ? '' : 's'}</span>}
         <span className="grow" />
@@ -941,7 +1112,12 @@ function Editor({ initial }: { initial: Setup }) {
         </span>
       </footer>
       {folderOpen && <DatasheetsFolderDialog onClose={() => setFolderOpen(false)} />}
+      {keysOpen && <ShortcutsHelp onClose={() => setKeysOpen(false)} />}
       {exportOpen && <Suspense fallback={null}><ExportDialog setup={setup} onClose={closeExport} /></Suspense>}
+      {tsTypeReq && (
+        <TouchstoneTypeDialog setup={setup} req={tsTypeReq} update={update} onClose={() => setTsTypeReq(null)}
+          onDone={(id, text) => { setTsTypeReq(null); setSelection({ kind: 'component', id }); setDropMsg({ ok: true, text }); }} />
+      )}
       {fillReq && PdfFillDialog && <Suspense fallback={null}><PdfFillDialog key={fillReq.seq} setup={setup} update={update} req={fillReq} onClose={closeFill} /></Suspense>}
     </div>
   );

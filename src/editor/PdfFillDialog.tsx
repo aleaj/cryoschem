@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { typeOf } from '../library/registry';
 import { applyChoices, checkChoices, findProposals, textAmount, type Choice, type Proposal } from '../model/pdfFill';
-import { effectiveParams, newId } from '../model/resolve';
+import { dataPortOrder, effectiveParams, newId } from '../model/resolve';
 import { elementRfPorts } from '../model/touchstoneAttach';
 import type { ParamValue, Setup } from '../model/types';
 import type { PdfFillRequest } from './pdfFillStore';
@@ -39,6 +39,7 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
     const band: [number, number] | undefined = own('fMinGHz') !== undefined && own('fMaxGHz') !== undefined && hi > lo ? [lo, hi] : undefined;
     const rfPorts = inst ? elementRfPorts(inst, setup).length : undefined;
     const reciprocal = type ? type.category !== 'Non-reciprocal' && !type.params?.some((x) => x.key === 'gainDb') : undefined;
+    const portOrder = inst && rfPorts ? dataPortOrder(inst, setup, rfPorts) : undefined;
     (async () => {
       const all: Proposal[] = [];
       for (let i = 0; i < req.files.length; i++) {
@@ -50,7 +51,7 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
         else if (textAmount(r.pages) < 20) {
           st = { name: f.name, state: 'empty', text: 'No text layer found (a scanned image?): nothing can be read. Text recognition (OCR) is not done here; enter the values by hand.' };
         } else {
-          const found = findProposals(r.pages, params, f.name, { typeId: type?.id, typeName: type?.name, rfPorts, reciprocal, band, serial: inst?.serial });
+          const found = findProposals(r.pages, params, f.name, { typeId: type?.id, typeName: type?.name, rfPorts, reciprocal, band, serial: inst?.serial, portOrder });
           all.push(...found);
           const pages = r.nPages > r.pages.length ? `first ${r.pages.length} of ${r.nPages} pages read` : `${r.nPages} page${r.nPages > 1 ? 's' : ''} read`;
           st = { name: f.name, state: 'ok', text: `${pages}; ${found.length ? `${found.length} value${found.length > 1 ? 's' : ''} found` : 'no serial number, model, manufacturer, parameter value or chart curve found'}.` };
@@ -110,7 +111,10 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
   const modelForPart = (newModel ?? (firstModel ? String(firstModel.value) : '')).trim();
 
   const choices = (): Choice[] => [
-    ...[...ticked].sort((a, b) => a - b).map((i) => ({ field: props[i].field, value: edits[i] ?? props[i].value, data: props[i].data, temperature: props[i].temperature, target: props[i].target })),
+    ...[...ticked].sort((a, b) => a - b).map((i): Choice => {
+      const p = props[i];
+      return { field: p.field, value: edits[i] ?? p.value, data: p.data, temperature: p.temperature, target: p.target, label: p.label, unit: p.unit, file: p.file, page: p.page };
+    }),
     ...(needsPart && modelForPart ? [{ field: 'model' as const, value: modelForPart }] : []),
   ];
 
@@ -136,7 +140,8 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
           marked as such). Curves are read only from vector charts (the plotted points, not pixels); what a curve does not contain
           (phases, a gain plot's S11 …) is written as 0 and said in the file. Curves of one unit (a test report, or a legend entry with
           this unit's serial number) go to the unit; typical datasheet curves go to the part. A Touchstone file (.sNp) is better when
-          you have one. At most the first {MAX_PAGES} pages are read.
+          you have one. A value's temperature comes from its line, its table column or the heading above it; an applied parameter
+          with a temperature also gets a line in the notes ("Gain 40 dB at 4 K (Fill from PDF: …)"). At most the first {MAX_PAGES} pages are read.
           {!req.attachedTo && ' The PDF was not attached (see the message in the editor); the values can still be used.'}
         </p>
         <ul className="pf-files">
@@ -173,6 +178,7 @@ export function PdfFillDialog({ setup, update, req, onClose }: { setup: Setup; u
                       <input value={edits[i] ?? String(p.value)} onChange={(e) => { const v = e.target.value; setEdits((x) => ({ ...x, [i]: v })); }} spellCheck={false} />
                       {p.unit && <span className="unit">{p.unit}</span>}
                       {p.points && <Spark points={p.points} unit={p.field === 'noiseData' ? 'K' : 'dB'} />}
+                      {p.temperature && <div className="small"><b>at {p.temperature}</b>{p.temperatureFrom && <span className="muted"> ({p.temperatureFrom})</span>}</div>}
                       {p.note && <div className="small pf-note">{p.note}</div>}
                     </td>
                     <td className="small">{current(p)}</td>
@@ -214,8 +220,8 @@ function Spark({ points, unit }: { points: [number, number][]; unit: string }) {
   const d = points.map(([x, y], i) => `${i ? 'L' : 'M'}${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join('');
   return (
     <svg className="pf-spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`curve ${x0}–${x1} GHz, ${y0}–${y1} ${unit}`}>
-      <rect x={0.5} y={0.5} width={W - 1} height={H - 1} fill="none" stroke="#ccc" />
-      <path d={d} fill="none" stroke="#2563eb" strokeWidth={1.2} />
+      <rect x={0.5} y={0.5} width={W - 1} height={H - 1} fill="none" className="frame" />
+      <path d={d} fill="none" className="trace" strokeWidth={1.2} />
     </svg>
   );
 }

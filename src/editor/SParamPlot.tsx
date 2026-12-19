@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { dB } from '../sim/complex';
 import type { Network } from '../sim/touchstone';
+import { traceColor } from './plotColors';
+import { useTheme } from './theme';
 
 export interface Trace { label: string; net: Network; dashed?: boolean }
 
@@ -19,6 +21,7 @@ function niceTicks(lo: number, hi: number, n = 5): number[] {
 
 /** Magnitude (dB) vs frequency for selected S_ij of one or more networks (e.g. measured vs datasheet). */
 export function SParamPlot({ traces }: { traces: Trace[] }) {
+  const { theme } = useTheme();
   const n = Math.max(...traces.map((t) => t.net.nPorts));
   const all = useMemo(() => {
     const out: [number, number][] = [];
@@ -43,7 +46,7 @@ export function SParamPlot({ traces }: { traces: Trace[] }) {
   if (y1 - y0 < 2) { y0 -= 1; y1 += 1; }
   const px = (x: number) => M.l + ((x - x0) / (x1 - x0 || 1)) * (W - M.l - M.r);
   const py = (y: number) => M.t + (1 - (y - y0) / (y1 - y0)) * (H - M.t - M.b);
-  const colorOf = (ij: string) => COLORS[all.findIndex(([i, j]) => `${i + 1}${j + 1}` === ij) % COLORS.length];
+  const colorOf = (ij: string) => traceColor(COLORS[all.findIndex(([i, j]) => `${i + 1}${j + 1}` === ij) % COLORS.length], theme);
 
   return (
     <div className="plot">
@@ -82,7 +85,7 @@ export function SParamPlot({ traces }: { traces: Trace[] }) {
       )}
       {traces.length > 1 && (
         <div className="plot-legend">
-          {traces.map((t) => <span key={t.label}><svg width={22} height={6}><line x1={0} x2={22} y1={3} y2={3} stroke="#555" strokeDasharray={t.dashed ? '4 3' : undefined} /></svg> {t.label}</span>)}
+          {traces.map((t) => <span key={t.label}><svg width={22} height={6}><line x1={0} x2={22} y1={3} y2={3} stroke="currentColor" strokeDasharray={t.dashed ? '4 3' : undefined} /></svg> {t.label}</span>)}
         </div>
       )}
     </div>

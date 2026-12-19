@@ -24,8 +24,9 @@ import { TIDY_COMPACT, tidySetup, type TidyOptions } from '../layout/tidy';
 import { typeOf } from '../library/registry';
 import { tagColor, usedTags } from '../model/tags';
 import { cableColor, usedMaterials } from '../model/materials';
+import { cableLabelText, repeatedCableLabels } from '../model/cableRuns';
 import { partName, portsOf, stageTop, summary, wireStyle } from '../model/resolve';
-import type { ComponentType, Connection, Instance, Setup } from '../model/types';
+import type { ComponentType, Instance, Setup } from '../model/types';
 import { SymbolGlyph, TerminationMark } from '../symbols/Symbol';
 import { bomRows, cableRows, hasBusWires, legendEntries } from './legend';
 import {
@@ -75,12 +76,6 @@ const BASE = 0.95;
 /** Wire corner radius (canvas units), as in the editor (src/editor/WireEdge.tsx). */
 const WIRE_RADIUS = 4;
 
-function cableText(c: Connection, s: Setup): string | undefined {
-  const cab = s.cables.find((x) => x.id === c.cable?.part);
-  const len = c.cable?.lengthM;
-  if (!cab) return len ? `${len} m` : undefined;
-  return cab.name + (len ? ` · ${len} m` : '');
-}
 
 // ── drawing style ────────────────────────────────────────────────────────
 
@@ -282,7 +277,8 @@ function layoutDiagram(setup: Setup, st: DiagramStyle): Diagram {
     }
   }
 
-  // Wire labels: DC loom pair count and/or cable type · length, right of the wire's midpoint.
+  // Wire labels: DC loom pair count and/or cable type · length (once per run of one cable), right of the wire's midpoint.
+  const repeated = st.cableLabels ? repeatedCableLabels(setup) : new Set<string>();
   for (const w of wires) {
     const conn = setup.connections.find((c) => c.id === w.id)!;
     const lines: TextLine[] = [];
@@ -290,7 +286,7 @@ function layoutDiagram(setup: Setup, st: DiagramStyle): Diagram {
       const pairs = wireStyle(conn, setup).pairs;
       lines.push({ text: pairs !== undefined ? `${pairs} TP` : 'loom', size: 0.9, fill: st.colours.bus });
     }
-    const cab = st.cableLabels ? cableText(conn, setup) : undefined;
+    const cab = st.cableLabels && !repeated.has(conn.id) ? cableLabelText(conn, setup) : undefined;
     if (cab) lines.push({ text: cab, size: 0.9, fill: st.colours.text2 });
     if (!lines.length) continue;
     const h = blockHeight(lines, st.fontU);

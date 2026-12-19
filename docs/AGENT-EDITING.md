@@ -33,7 +33,7 @@ Live reload needs the File System Access API (Edge, Chrome). In Firefox/Safari, 
 ```jsonc
 {
   "schema": "cryoschem/setup@1", "id": "example", "name": "Example setup",
-  "stages": [ { "id": "RT", "label": "RT", "temperature": "300 K", "height": 110 }, … ],   // top to bottom
+  "stages": [ { "id": "RT", "label": "RT", "temperature": "300 K", "height": 110 }, … ],   // top to bottom; optional "temperatureK" (> 0) for the simulation
   "lines": [ { "id": "in1", "label": "In 1", "role": "input" }, … ],                       // input|output|drive|flux|pump|dc|other
   "components": [
     { "id": "in1-a4k", "type": "attenuator", "stage": "4K", "line": "in1",
@@ -97,7 +97,10 @@ of this, from labelled text only):
    p. 2"). A value **read off a plot** is approximate: put it in, and say so in `notes` with the page and figure, e.g.
    `noiseK ≈ 2 K [read from plot] (report.pdf p. 3, Fig. 2)`. A value the PDF does not give stays unset: never guess,
    never fill from "typical" values of similar devices.
-5. Record the source in `notes`: file name and page for every value you set. Mark anything uncertain `[unverified]`.
+5. Record the source in `notes`: file name and page for every value you set, and the temperature when the PDF states one
+   for the value (e.g. `Gain 40 dB at 4 K (report.pdf, p. 2)`; a report with 300 K and 4 K columns: say which you took).
+   Amplifier bias (HEMT `drainVoltageV`, `drainCurrentMA`, `gateVoltageV`) is the operating point of the measurement,
+   never a value from a maximum-ratings table. Mark anything uncertain `[unverified]`.
 6. S-parameters: see the next section (a Touchstone file, not `params`).
 7. Run `npm run check -- <file>` and fix every error.
 
@@ -112,7 +115,9 @@ When asked to import S-parameters for a part from its attached PDFs (`datasheets
 
 1. Look for S-parameter data in the PDF: numeric tables first, then plots.
 2. Write a Touchstone v1 file (`.s2p`, `# GHz S DB R 50`, or `.s1p` / `.s3p` as appropriate) and put its text in the setup's
-   `files` under a new key (e.g. `"parts/<part-id>/vendor.s2p"`); set the part's `touchstone` to that key. Port order: the
+   `files` under a new key (e.g. `"parts/<part-id>/vendor.s2p"`); set the part's `touchstone` to that key. The key's
+   extension gives the port count of a v1 file. A vendor Touchstone 2 file (first line `[Version] 2.0` / `2.1`) can be
+   stored as it is under any name (e.g. `vendor.ts`): its `[Number of Ports]` gives the count. Port order: the
    part type's port order (two-ports: the type's `flow`, in → out). The simulation then uses it instead of the generic model
    (measured unit data, `Instance.measured`, still wins).
 3. Header comments (`!` lines) must say where every number comes from: PDF file name, page, table or figure.

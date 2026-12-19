@@ -6,7 +6,7 @@
  * then Instance.rotation turns the box clockwise and Instance.scale scales it.
  */
 import { getSmoothStepPath, type Position } from '@xyflow/system';
-import { portsOf } from '../model/resolve';
+import { portsOf, stageAt } from '../model/resolve';
 import { terminatedPortIds } from '../model/terminations';
 import { typeOf } from '../library/registry';
 import type { Connection, Instance, PortDef, Setup } from '../model/types';
@@ -200,6 +200,23 @@ export function transformComponents(s: Setup, ids: ReadonlySet<string>, t: { del
     const n = transformInstance(c, s, { rotation: t.delta ? addRotation(c.rotation, t.delta) : undefined, scale: t.scale });
     if (n !== c) changed = true;
     return n;
+  });
+  return changed ? { ...s, components } : s;
+}
+
+/**
+ * Move the given elements by (dx, dy) canvas units (arrow keys); each takes the stage its centre is in afterwards, as
+ * after a drag. Positions to 0.1 (tidy may leave sub-pixel positions). Returns `s` itself when nothing moves.
+ */
+export function moveComponents(s: Setup, ids: ReadonlySet<string>, dx: number, dy: number): Setup {
+  if (!dx && !dy) return s;
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  let changed = false;
+  const components = s.components.map((c) => {
+    if (!ids.has(c.id)) return c;
+    changed = true;
+    const position = { x: r1(c.position.x + dx), y: r1(c.position.y + dy) };
+    return { ...c, position, stage: stageAt(position.y + nodeHeight(c, s) / 2, s) };
   });
   return changed ? { ...s, components } : s;
 }

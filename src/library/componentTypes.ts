@@ -455,8 +455,15 @@ export const COMPONENT_TYPES: (ComponentType & { category: BuiltinCategory })[] 
       { key: 'gainDb', label: 'Gain', unit: 'dB', kind: 'number', default: 40 },
       { key: 'noiseK', label: 'Noise temperature', unit: 'K', kind: 'number' },
       { key: 'addedNoiseQuanta', label: 'Added noise (photons, input-referred; overrides T)', unit: 'photons', kind: 'number' },
+      // Operating bias at which gain and noise were measured (test report), or the part's nominal bias. No defaults;
+      // not used by the simulation.
+      { key: 'drainVoltageV', label: 'Drain voltage', unit: 'V', kind: 'number' },
+      { key: 'drainCurrentMA', label: 'Drain current', unit: 'mA', kind: 'number' },
+      { key: 'gateVoltageV', label: 'Gate voltage', unit: 'V', kind: 'number' },
     ],
     sim: { kind: 'amplifier', gainParam: 'gainDb' },
+    description: 'Cryogenic HEMT amplifier. Drain voltage, drain current and gate voltage record the operating bias '
+      + '(e.g. from the test report); they are documentation only and not used by the simulation.',
   },
   {
     id: 'paramp', name: 'Parametric amplifier (TWPA/JPA)', category: 'Amplification', symbol: 'paramp',

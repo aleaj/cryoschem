@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 
-export interface MoreItem { label: ReactNode; title: string; onClick: () => void }
+/** `group`: a small heading is drawn above the first item of each group (items of one group are adjacent). */
+export interface MoreItem { label: ReactNode; title: string; onClick: () => void; group?: string }
 
 /** Small toolbar menu for actions used rarely (keeps the toolbar on one row). */
 export function MoreMenu({ items, label = 'More' }: { items: MoreItem[]; label?: string }) {
@@ -20,7 +21,11 @@ export function MoreMenu({ items, label = 'More' }: { items: MoreItem[]; label?:
       {open && (
         <div className="popover menu" role="menu">
           {items.map((it, i) => (
-            <button key={i} role="menuitem" className="menuitem" title={it.title} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
+            <Fragment key={i}>
+              {it.group && it.group !== items[i - 1]?.group && <div className="menu-head" role="presentation">{it.group}</div>}
+              {!it.group && i > 0 && items[i - 1].group && <div className="menu-sep" role="separator" />}
+              <button role="menuitem" className="menuitem" title={it.title} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
+            </Fragment>
           ))}
         </div>
       )}

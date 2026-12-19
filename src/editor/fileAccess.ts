@@ -12,8 +12,8 @@ interface FsWindow {
 }
 interface WritableHandle {
   createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }>;
-  queryPermission?(o: { mode: 'readwrite' }): Promise<PermissionState>;
-  requestPermission?(o: { mode: 'readwrite' }): Promise<PermissionState>;
+  queryPermission?(o: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
+  requestPermission?(o: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
 }
 
 const JSON_TYPES: PickerType[] = [{ description: 'CryoSchem setup (JSON)', accept: { 'application/json': ['.json'] } }];
@@ -35,15 +35,17 @@ export function downloadText(name: string, text: string, type = 'application/jso
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+/** Ask for permission on a handle if not granted yet (asking needs a click). False when refused. */
+export async function ensurePermission(handle: FileSystemFileHandle, mode: 'read' | 'readwrite' = 'readwrite'): Promise<boolean> {
+  const h = handle as unknown as WritableHandle;
+  if (!h.queryPermission || (await h.queryPermission({ mode })) === 'granted') return true;
+  return !!h.requestPermission && (await h.requestPermission({ mode })) === 'granted';
+}
+
 /** Write to a file handle, asking for write permission if the browser has not granted it yet. */
 export async function writeToHandle(handle: FileSystemFileHandle, text: string): Promise<void> {
-  const h = handle as unknown as WritableHandle;
-  if (h.queryPermission && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted') {
-    if (!h.requestPermission || (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') {
-      throw new Error(`No permission to write ${handle.name}.`);
-    }
-  }
-  const w = await h.createWritable();
+  if (!(await ensurePermission(handle))) throw new Error(`No permission to write ${handle.name}.`);
+  const w = await (handle as unknown as WritableHandle).createWritable();
   await w.write(text);
   await w.close();
 }

@@ -10,6 +10,8 @@ import { effectiveParams } from '../model/resolve';
 import { buildNetwork, KEYS, linGrid, parseFrequency, sweep, type SimNetwork, type SimResult } from '../sim/solve';
 import { canCopyImage, copyPngToClipboard, svgToPng } from '../render/clipboard';
 import { downloadText } from './fileAccess';
+import { PLOT, toLightPlot, traceColor } from './plotColors';
+import { useTheme } from './theme';
 import './simPanel.css';
 
 const COLORS: Record<string, string> = { '21': '#2563eb', '12': '#d97706', '11': '#059669', '22': '#9333ea' };
@@ -42,6 +44,9 @@ function Plot({ x, series, unit, floor, title }: { x: number[]; series: Series[]
   const [zoom, setZoom] = useState<{ x0: number; x1: number; y0?: number; y1?: number } | null>(null);
   const [drag, setDrag] = useState<{ ax: number; ay: number; bx: number; by: number } | null>(null);
   const [copy, setCopy] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
+  const { theme } = useTheme();
+  const pc = PLOT[theme];
+  const col = (s: Series) => traceColor(s.color, theme);
   const ref = useRef<SVGSVGElement>(null);
   const clipId = useRef(`simclip${Math.random().toString(36).slice(2, 8)}`).current;
   // New frequency grid (not just a new array): show it whole.
@@ -97,6 +102,7 @@ function Plot({ x, series, unit, floor, title }: { x: number[]; series: Series[]
     if (!el) return;
     const c = el.cloneNode(true) as SVGSVGElement;
     c.querySelectorAll('[data-nocopy]').forEach((n) => n.remove());
+    if (theme === 'dark') toLightPlot(c); // copies are always light
     c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     c.setAttribute('width', String(W)); c.setAttribute('height', String(H));
     const text = new XMLSerializer().serializeToString(c);
@@ -106,7 +112,7 @@ function Plot({ x, series, unit, floor, title }: { x: number[]; series: Series[]
       .then(() => { setCopy('done'); setTimeout(() => setCopy('idle'), 1500); })
       .catch(() => setCopy('error'));
   };
-  const gridC = '#e2e8f0', textC = '#475569';
+  const gridC = pc.grid, textC = pc.text;
   return (
     <div className="sim-plot">
       <div className="sim-plot-tools">
@@ -118,31 +124,31 @@ function Plot({ x, series, unit, floor, title }: { x: number[]; series: Series[]
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} fontFamily="Arial, Helvetica, sans-serif" fontSize={10}
         onMouseMove={onMove} onMouseDown={onDown} onMouseUp={onUp} onMouseLeave={() => { setHover(null); setDrag(null); }}
         onDoubleClick={() => setZoom(null)} style={{ cursor: 'crosshair', userSelect: 'none' }}>
-        <rect x={0} y={0} width={W} height={H} fill="#ffffff" />
+        <rect x={0} y={0} width={W} height={H} fill={pc.bg} />
         <defs><clipPath id={clipId}><rect x={M.l} y={M.t} width={pw} height={ph} /></clipPath></defs>
         {niceTicks(y0, y1).map((t) => <g key={`y${t}`}><line x1={M.l} x2={W - M.r} y1={py(t)} y2={py(t)} stroke={gridC} /><text x={M.l - 5} y={py(t) + 3.5} textAnchor="end" fill={textC}>{fmtTick(t)}</text></g>)}
         {niceTicks(x0, x1, 8).map((t) => <g key={`x${t}`}><line x1={px(t)} x2={px(t)} y1={M.t} y2={H - M.b} stroke={gridC} /><text x={px(t)} y={H - M.b + 14} textAnchor="middle" fill={textC}>{fmtTick(t)}</text></g>)}
-        <rect x={M.l} y={M.t} width={pw} height={ph} fill="none" stroke="#cbd5e1" />
+        <rect x={M.l} y={M.t} width={pw} height={ph} fill="none" stroke={pc.frame} />
         <text x={W - M.r} y={H - 3} textAnchor="end" fill={textC} fontWeight={600}>f (GHz)</text>
         <text x={4} y={12} fill={textC} fontWeight={600}>{title ? `${title} — ${unit}` : unit}</text>
         <g clipPath={`url(#${clipId})`}>
-          {series.map((s) => s.band && <path key={`b${s.key}`} d={area(s.band.min, s.band.max)} fill={s.color} fillOpacity={0.13} />)}
-          {series.map((s) => <path key={s.key} d={path(s.y)} fill="none" stroke={s.color} strokeWidth={1.4} />)}
+          {series.map((s) => s.band && <path key={`b${s.key}`} d={area(s.band.min, s.band.max)} fill={col(s)} fillOpacity={0.13} />)}
+          {series.map((s) => <path key={s.key} d={path(s.y)} fill="none" stroke={col(s)} strokeWidth={1.4} />)}
         </g>
         {series.map((s, i) => {
           // Right-aligned legend; entry width from the label length (≈ 5.6 px per character at 10 px).
           const lx = W - M.r - series.slice(i).reduce((acc, t) => acc + 28 + 5.6 * t.name.length, 0);
-          return <g key={`l${s.key}`}><line x1={lx} x2={lx + 14} y1={9} y2={9} stroke={s.color} strokeWidth={2} /><text x={lx + 18} y={12} fill={textC}>{s.name}</text></g>;
+          return <g key={`l${s.key}`}><line x1={lx} x2={lx + 14} y1={9} y2={9} stroke={col(s)} strokeWidth={2} /><text x={lx + 18} y={12} fill={textC}>{s.name}</text></g>;
         })}
-        {hover !== null && !drag && <line data-nocopy="" x1={px(xs[hover])} x2={px(xs[hover])} y1={M.t} y2={H - M.b} stroke="#94a3b8" strokeDasharray="3 3" />}
+        {hover !== null && !drag && <line data-nocopy="" x1={px(xs[hover])} x2={px(xs[hover])} y1={M.t} y2={H - M.b} stroke={pc.cursor} strokeDasharray="3 3" />}
         {drag && <rect data-nocopy="" x={Math.min(drag.ax, drag.bx)} y={Math.abs(drag.by - drag.ay) < 8 ? M.t : Math.min(drag.ay, drag.by)}
           width={Math.abs(drag.bx - drag.ax)} height={Math.abs(drag.by - drag.ay) < 8 ? ph : Math.abs(drag.by - drag.ay)}
-          fill="rgba(37, 99, 235, .08)" stroke="#2563eb" strokeDasharray="4 3" />}
+          fill={pc.sel} fillOpacity={0.08} stroke={pc.sel} strokeDasharray="4 3" />}
       </svg>
       <div className="sim-readout">
         {hover !== null ? <>
           <b>{fmtF(x[hover])}</b>
-          {series.map((s) => <span key={s.key} style={{ color: s.color }}>{s.name} {fmtV(s.y[hover])}{s.band ? ` (${fmtV(s.band.min[hover])} … ${fmtV(s.band.max[hover])})` : ''}</span>)}
+          {series.map((s) => <span key={s.key} style={{ color: col(s) }}>{s.name} {fmtV(s.y[hover])}{s.band ? ` (${fmtV(s.band.min[hover])} … ${fmtV(s.band.max[hover])})` : ''}</span>)}
         </> : <span className="muted">Drag to zoom (a flat drag zooms frequency only), double-click to reset. Hover for values.</span>}
       </div>
     </div>
@@ -153,6 +159,7 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
   setup: Setup; start: PortRef; end: PortRef; onClose: () => void; onSwap: () => void; portName: (r: PortRef) => string;
 }) {
   const [tab, setTab] = useState<'s' | 'temp' | 'noise' | 'models'>('s');
+  const { theme } = useTheme();
   const [fFrom, setFFrom] = useState('0.1 MHz');
   const [fTo, setFTo] = useState('20 GHz');
   const [points, setPoints] = useState('1001');
@@ -249,7 +256,7 @@ export function SimPanel({ setup, start, end, onClose, onSwap, portName }: {
         {tab === 's' && result && (
           <>
             <div className="sim-toggles">
-              {KEYS.map((k) => <label key={k} style={{ color: COLORS[k] }}><input type="checkbox" checked={on.has(k)} onChange={() => setOn((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; })} />|S{k}|</label>)}
+              {KEYS.map((k) => <label key={k} style={{ color: traceColor(COLORS[k], theme) }}><input type="checkbox" checked={on.has(k)} onChange={() => setOn((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; })} />|S{k}|</label>)}
               <label title={`Wires without a cable length are taken as 0 length. On: give them random phases instead and show the average over ${DRAWS} draws and the min/max band`}>
                 <input type="checkbox" checked={ripple} onChange={(e) => setRipple(e.target.checked)} />ripple band</label>
               <span className="muted">1 = start, 2 = end.{result.band ? ` Curve: average over ${result.draws} random phases of the wires without length (power); band: min/max.` : ''}</span>

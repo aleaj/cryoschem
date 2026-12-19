@@ -31,15 +31,22 @@ Wants precise, sourced statements; say "not sure" rather than guess. Researcher 
    datasheet URLs or specs.
 
 ## Layout
-- `src/model/` types, resolve helpers, serialisation, diff (+ tests)
+- `src/model/` types, resolve helpers, serialisation, diff (+ tests). `diff.ts` compares elements, wires and also definitions
+  (custom types, used cable types, lines, stages: `SetupDiff.definitions`); `diffText.ts` is the pure text/Markdown formatter
+  grouped by line (`npm run diff`, `scripts/diff.ts`) and holds `paramChanges`, shared with the inspector; `validate.ts` file
+  consistency (`npm run check`), `checks.ts` = validate + design rules (open RF ports, line without RT element, isolator/amplifier
+  wired against the line direction, judged from the wiring not `flip`), listed in the setup inspector and counted in the status bar
 - `src/library/componentTypes.ts` built-in generic types, ports, params, sim fallback models (incl. DC wiring)
 - `src/model/attachments.ts` PDF datasheets/manuals on parts or instances (paths only, files in the datasheets folder);
   `src/model/materials.ts` cable material colours; `src/model/categories.ts` category colours;
-  `src/editor/autosave.ts` autosave in IndexedDB (shared by all tabs: last write wins)
+  `src/editor/autosave.ts` autosave in IndexedDB (shared by all tabs: last write wins); `src/editor/otherTabs.ts` detects other
+  open tabs (BroadcastChannel) for the notice under the toolbar
 - `src/library/registry.ts` type lookup `typeOf(id, setup)` (built-in, then `Setup.customTypes`) and custom-type
   editing. Use it instead of `TYPE_BY_ID` so user-defined types resolve.
 - `src/library/componentLibrary.ts` component library import/export (`cryoschem/components@1`), merge with renames
 - `src/library/templates.ts` insert twisted-pair DC looms
+- `src/library/fromTouchstone.ts` new custom type + part (holding the file) + element from a Touchstone file dropped on the
+  empty canvas (pure; dialog `editor/TouchstoneTypeDialog.tsx`, wired in App.tsx `offerTypeFromTouchstone`)
 - `src/layout/` node geometry (sizes vary with ports per side: `nodeSize`/`nodeHeight`; port-name placement
   `portLabelLayout`, shared by canvas and export), the pure `tidySetup` layout, and `route.ts`: orthogonal wire
   router `routeWires(setup)` (libavoid-style: visibility grid + A* + channel nudging) used by the canvas, the exporter
@@ -50,7 +57,7 @@ Wants precise, sourced statements; say "not sure" rather than guess. Researcher 
   and journal sizes, all default line widths/fonts), `legend.ts`, `text.ts` (font metrics without DOM), `pdf.ts`
   (jsPDF + svg2pdf.js, loaded on demand, embeds an Arimo subset for Ω − µ ≈)
 - `src/symbols/` SVG symbols; `customSvg.ts` sanitises user SVG by whitelist — never inject unsanitised markup
-- `src/sim/` complex math, Touchstone v1 parser, 2-port cascade, ideal models; experimental simulation: `generic.ts`
+- `src/sim/` complex math, Touchstone parser (`touchstone.ts`: v1 `.sNp`, v2.0/2.1 keywords, `[Reference]` renormalisation), 2-port cascade, ideal models; experimental simulation: `generic.ts`
   (generic S-parameter models per type), `cables.ts` (COAX catalogue loss), `solve.ts` (N-port solver between two ports,
   ripple band), `lineTemp.ts` (line temperature), `noise.ts` (Friis added noise), `temperature.ts`; UI `editor/SimPanel.tsx`. Assumptions: `docs/SIMULATION.md`
   — keep it in step with the code
@@ -74,13 +81,15 @@ Wants precise, sourced statements; say "not sure" rather than guess. Researcher 
 - `datasheets/` (default PDF folder, not in the setup): `parts/<part-id>/*.pdf`, `units/<unit-id>/*.pdf`. `Attachment.file` is the path
   relative to the configured folder (`model/datasheetPath.ts` sanitising/validation shared by editor and server;
   `model/attachments.ts`, `editor/Attachments.tsx`, `editor/datasheetApi.ts`, `editor/DatasheetsFolder.tsx`). Never store PDF bytes in the setup
-- Dropped files: `editor/fileDrop.ts` (PDFs + Touchstone in one drop, used by the canvas and the inspector's `DropZone`s);
+- Dropped files: `editor/fileDrop.ts` (PDFs + Touchstone in one drop; Touchstone = `.sNp` name or a `[Version]` first line, used by the canvas and the inspector's `DropZone`s);
   `model/touchstoneAttach.ts` (classify, validate incl. port count via `resolve.ts dataPortOrder`, store in `Setup.files`).
   Fill from PDF: `model/pdfFill.ts` (pure: text lines → proposals with snippet/page, apply), `editor/pdfText.ts` (pdf.js +
   worker via `?url`, loaded on demand; left out of the single-file build via `PDF_TEXT_AVAILABLE` in `editor/pdfFillStore.ts`),
   `editor/PdfFillDialog.tsx` (lazy review dialog). Vector charts: `editor/pdfGraphics.ts` (text runs + stroked paths from pdf.js)
   → `model/pdfCharts.ts` (pure: axes, legend, curves) → `pdfFill.ts` chart proposals (Touchstone, noise data `sim/noiseData.ts`,
-  medians). Never auto-apply proposals; S-parameters only from Touchstone files or vector-chart curves (never traced pixels)
+  medians; couplers → 4-port file, assumptions in docs/SIMULATION.md; no switch files). Text values carry a temperature
+  (same line, column header, heading above), written to the notes on apply. Never auto-apply proposals; S-parameters only
+  from Touchstone files or vector-chart curves (never traced pixels)
 - `src/examples/example.ts` example setup; `src/examples/example.json` = serialised form (`npm run example`)
 - `docs/ROADMAP.md` planned work and design notes
 
@@ -88,6 +97,7 @@ Wants precise, sourced statements; say "not sure" rather than guess. Researcher 
 `npm install` · `npm run dev` · `npm test` · `npm run typecheck` · `npm run build` · `npm run build:single`
 (single self-contained HTML; no attachments) · `npm run serve` (local server incl. datasheets) · `npm run build:app [-- all|<target>]`
 (standalone executables in release/) · `npm run package:app [-- all|<target>]` (installers; Windows needs Inno Setup 6) · `npm run icons` · `npm run notices` · `npm run site` (Pages site in build/site/) · `npm run example` (regenerate src/examples/example.json).
+`npm run diff -- a.json b.json [--markdown]` (or `<file> --rev <git revision>`) prints the hardware changes between two setups, grouped by line; exit 0/1/2.
 `npm run check -- <setup.json> [--write|--tidy]` validates a setup file (`model/validate.ts`); `npm run check -- --types [filter]` lists types and ports.
 
 ## Editing setup files (as an agent)
@@ -98,8 +108,9 @@ positions, rules). Run `npm run check` after every edit. The app reloads a file 
 ## Stack notes
 Vite 8, React 18, TypeScript 7, @xyflow/react **v13**: change handlers receive a Changeset —
 use `changes.applyTo(nodes)` (there is no `applyNodeChanges` export in v13).
-Connections use `ConnectionMode.Loose`; every port is a `source` handle. `forceColorMode="light"` is set
-(v13 otherwise follows the OS theme). Edits go through `update(fn, coalesceKey?)`: one call = one undo step; only
+Connections use `ConnectionMode.Loose`; every port is a `source` handle. `forceColorMode` follows the app theme
+(`editor/theme.ts`: light / dark / system; colours are CSS variables, dark set under `:root[data-theme='dark']`;
+plots use `editor/plotColors.ts`; exports never use the theme). Edits go through `update(fn, coalesceKey?)`: one call = one undo step; only
 edits with the same key within 1 s merge (typing in one field). Don't throw inside `fn` (it runs in a state
 updater): validate first. Positions are saved to 0.1 px because tidy may put a node off the 5 px grid so ports align.
 React Flow ends edges at the outer edge of the port handle; `WireEdge` moves them back onto the node border

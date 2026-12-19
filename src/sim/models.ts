@@ -2,7 +2,7 @@ import { typeOf } from '../library/registry';
 import { effectiveParams, partOf } from '../model/resolve';
 import type { Instance, Setup } from '../model/types';
 import { flatTwoPort } from './network';
-import { type Network, parseTouchstone, portsFromFilename } from './touchstone';
+import { type Network, isTouchstone2, parseTouchstone, portsFromFilename } from './touchstone';
 
 /** Ideal frequency-independent model, when the type defines one. Used until real data are attached. */
 export function idealNetwork(inst: Instance, setup: Setup): Network | undefined {
@@ -23,8 +23,10 @@ export function idealNetwork(inst: Instance, setup: Setup): Network | undefined 
 export function loadFile(setup: Setup, file: string): Network | { error: string } {
   const text = setup.files[file];
   if (text === undefined) return { error: `File "${file}" is referenced but not attached` };
-  const n = portsFromFilename(file);
-  if (!n) return { error: `Cannot infer port count from "${file}" (expected .sNp)` };
+  // Touchstone 2: ports from [Number of Ports] (any file name); version 1: from the name (.sNp).
+  const v2 = isTouchstone2(text);
+  const n = v2 ? undefined : portsFromFilename(file);
+  if (!v2 && !n) return { error: `Cannot infer port count from "${file}" (expected .sNp, or a Touchstone 2 file starting with [Version])` };
   try { return parseTouchstone(text, n); } catch (e) { return { error: (e as Error).message }; }
 }
 

@@ -9,13 +9,17 @@
 import { useViewportStore } from '@xyflow/react';
 import { memo } from 'react';
 import type { Stage } from '../model/types';
+import { useTheme, type Theme } from './theme';
 
-/** Band fill from warm (first stage) to cold (last stage): hue 35° → 212°, light and low-saturation. */
-export function bandFill(i: number, n: number): string {
+/**
+ * Band fill from warm (first stage) to cold (last stage): hue 35° → 212°, low saturation; light on the light theme,
+ * dark (same hues) on the dark theme so light symbols and wires stay readable.
+ */
+export function bandFill(i: number, n: number, theme: Theme = 'light'): string {
   const t = n > 1 ? i / (n - 1) : 0;
   const hue = 35 + (212 - 35) * t;
-  const sat = 55 - 10 * t;
-  const light = 97 - 5 * t;
+  const sat = theme === 'dark' ? 22 - 4 * t : 55 - 10 * t;
+  const light = theme === 'dark' ? 11 + 3 * t : 97 - 5 * t;
   return `hsl(${hue.toFixed(0)} ${sat.toFixed(0)}% ${light.toFixed(1)}%)`;
 }
 
@@ -26,6 +30,7 @@ const LABEL_H1 = 20;
 export const StageBands = memo(function StageBands({ stages }: { stages: Stage[] }) {
   const [, ty, k] = useViewportStore((s) => s.transform);
   const viewH = useViewportStore((s) => s.height);
+  const { theme } = useTheme();
   let top = 0;
   const bands = stages.map((s, i) => {
     const y0 = ty + top * k;
@@ -45,7 +50,7 @@ export const StageBands = memo(function StageBands({ stages }: { stages: Stage[]
         const labelTop = Math.min(Math.max(y0 + pad, 8), y1 - h - (compact ? pad : 0));
         return (
           <div key={s.id} className={`stage-band${i === 0 ? ' first' : ''}`}
-            style={{ top: y0, height: Math.max(0, y1 - y0), background: bandFill(i, stages.length) }}>
+            style={{ top: y0, height: Math.max(0, y1 - y0), background: bandFill(i, stages.length, theme) }}>
             {bandH >= 14 && (
               <div className={compact ? 'stage-label compact' : 'stage-label'} style={{ top: labelTop - y0 }}>
                 <div className="stage-name">{s.label}</div>

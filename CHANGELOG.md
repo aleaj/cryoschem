@@ -6,6 +6,56 @@ separately (`cryoschem/setup@1`).
 ## [Unreleased]
 
 ### Added
+- **Dark mode**: the button at the right end of the toolbar switches light → dark → as the system; the choice is kept per
+  browser. Category and cable-material colours are drawn lighter on dark so dark ones stay visible (same hue); plots
+  change colours too. Exports (SVG, PDF, Copy image) and copied plots stay black on white. The landing page follows the
+  system setting.
+- **Setup checks** in the setup inspector: the problems `npm run check` reports, plus open RF ports, lines with no
+  element at room temperature, and isolators or amplifiers wired against the line direction (judged from the wiring, not
+  from `flip`). Ports usually left open (spare switch throws, unused sample pads, instruments, the cold end of a line
+  going to a sample that is not drawn) are not reported. Click a check to select the element and centre the view; the
+  status bar shows the count when there is something to report.
+- **Stage temperatures in kelvin** for the simulation, in the setup inspector (empty: read from the text, shown in grey).
+  `npm run check` reports a `temperatureK` that is not a number > 0.
+- **Find** (Ctrl+F or the search button): elements by label, serial number, part, type, line, tag or notes; Enter or a
+  click selects the element and centres the view on it. A hyphen also finds an en dash or minus sign (4-8 finds 4–8 GHz).
+- **Keyboard shortcuts** list: press `?`, or More ▾ → Keyboard shortcuts.
+- **Recent files** (Edge, Chrome): More ▾ and the empty canvas list the last files opened or saved; a click opens one
+  again without the file dialog (the browser asks for permission once per visit). A file that was moved or deleted is
+  taken off the list with a message.
+- **Click to add**: a click (or Enter) on a palette item adds the component in the middle of the view, next to the
+  previous one (never on top of an element); Enter in the palette search adds the first match. Dragging onto a stage still works.
+- **Compact view** on phones and small touch screens: no palette, elements cannot be moved, wired or deleted, tapping an
+  element opens its details as a bottom sheet (label, serial, notes and values stay editable). Desktop windows keep the
+  full editor.
+- **Touchstone 2.0 / 2.1** files are read: `[Number of Ports]`, `[Two-Port Data Order]`, `[Matrix Format]`
+  Full/Lower/Upper, rows wrapped over several lines, `[Noise Data]` (read, not used by the simulation). Any file name
+  works (e.g. `.ts`). Errors give the line number and what was expected. With different `[Reference]` resistances per
+  port the data are renormalised to 50 Ω; a single reference other than 50 Ω is noted on the element (not converted).
+- **Component type from a Touchstone file**: drop an `.sNp` / Touchstone 2 file on the empty canvas; a dialog asks for
+  name and category, then adds a type with the file's ports, a part holding the file as vendor S-parameters, and one
+  element at the drop point (one undo step).
+- `npm run diff -- a.json b.json` prints the hardware changes between two setup files, grouped by line (`--markdown` for
+  pull-request comments, `--rev <git revision>` to compare a file with an earlier commit). Exit code 0: no changes,
+  1: changes, 2: error.
+- Compare and diff also list edits to custom type definitions (ports, parameters, simulation model), cable types
+  (material, loss), lines and stages, and what changed on a wire's cable.
+- While comparing (Baseline or Compare…), the setup inspector lists the changes **grouped by line**, as `npm run diff`
+  does; click an added or changed item to select it, **Copy** gives the list as Markdown. A wire dragged to another
+  port shows as one changed wire ("was A – B"), with its old place drawn dashed.
+- A notice under the toolbar when CryoSchem is open in a second tab of the same browser (the autosave is shared: the last
+  write wins). The browser tab title shows the file name, with ● while there are unsaved changes.
+- HEMT: optional **drain voltage, drain current and gate voltage** (operating bias; not used by the simulation). Fill from
+  PDF reads them from bias tables and labelled lines, not from maximum-ratings tables.
+- Fill from PDF: values read from text carry their **measurement temperature** (same line, table column or the heading
+  above). A table with e.g. 300 K and 4 K columns gives one proposal per temperature. An applied value gets a line in the
+  notes, e.g. "Gain 40 dB at 4 K (Fill from PDF: report.pdf, p. 2)".
+- Fill from PDF: **directional couplers** get a 4-port Touchstone file from coupling, insertion loss, isolation or
+  directivity, and return loss curves. Entries without a curve come from the generic model, phases are assumed (stated
+  in the file), and nothing is proposed if the result would be clearly non-passive. Switches are not read: a file would
+  fix one switch state (docs/SIMULATION.md).
+- Cable labels are drawn once per run of the same cable (e.g. on the top segment of a DC loom instead of on every
+  segment), on the canvas and in exports.
 - **Fill from PDF reads vector charts**: the curves of charts drawn as vector graphics (as spreadsheet-made test reports
   and datasheets usually are) are read exactly, from the plotted points in the PDF, not traced from pixels. Axes come
   from the tick labels snapped to the grid lines; curves are named from the legend (colour and dash pattern, so solid,
@@ -42,6 +92,12 @@ separately (`cryoschem/setup@1`).
   "Delete connection" button, the palette's disabled Export) are gone.
 
 ### Fixed
+- Arrow keys on a selected element moved it on screen only (the file, the stage and the wires did not follow). They now
+  move the selected elements 5 px (Shift: 20 px), one undo step per burst of presses, and do nothing while a dialog is
+  open (React Flow's own arrow-key move, which also ran and snapped to the grid, is switched off).
+- Compare: a wire dragged to another port (same wire id) was listed as removed and its new place not at all; it is now
+  one changed wire ("was A – B"), with the old place drawn dashed.
+- Keyboard shortcuts (R, H, V, Ctrl+Z, Ctrl+D …) no longer act on the diagram behind an open dialog.
 - The diagram is fitted in view on load once its elements are measured (it could open zoomed onto one element or
   show only part of the setup).
 - Compare shows changed parameters by name and unit ("Attenuation: 20 dB → 23 dB") instead of JSON.
@@ -56,7 +112,10 @@ separately (`cryoschem/setup@1`).
 - Fill from PDF: a curve with a vertical step (two vertices at one frequency) gave noise data and Touchstone files
   with repeated frequencies; such vertices are merged. Values for "the part" go to a part created in the same step.
 - Compare: an edit of a catalogue part (model, values, vendor data) marks every element using it; empty values
-  (`flip: false`, `params: {}`) count as absent.
+  (`flip: false`, `params: {}`, a parameter or cable field left empty, `cable: {}`) count as absent. A wire deleted
+  and another wire dragged onto its ports is one removed and one reconnected wire (the removed one was not listed and
+  the moved one was drawn as removed).
+- The paperclip on elements with a datasheet is white on its badge again (it took the element's ink colour).
 - `npm run check` reports a missing or unreadable part Touchstone file, an unreadable measured file and duplicate tag ids.
 - Touchstone files with an incomplete last point, unsorted 2-port data, infinite values or a non-numeric `R` are rejected.
 - Component libraries include the vendor Touchstone files of their parts; a reference without data is dropped on import.
